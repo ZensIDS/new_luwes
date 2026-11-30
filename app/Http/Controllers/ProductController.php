@@ -66,7 +66,10 @@ class ProductController extends Controller
             $request->merge(['outlet_id' => OutletAccess::id($request)]);
         }
         $outletId = $request->input('outlet_id');
-        $statusFilter = $request->input('status_produk', 'sudah');
+        // Daftar Produk (halaman web) bawaannya menampilkan SEMUA status. Pemanggil JSON/kasir (compact) tanpa
+        // parameter status tetap memakai 'sudah' seperti sebelumnya, supaya hasil pencarian di form lain tidak berubah.
+        $defaultStatus = (! $request->wantsJson() && ! $request->boolean('compact')) ? 'all' : 'sudah';
+        $statusFilter = $request->input('status_produk', $defaultStatus);
         $products = Product::query();
 
         // Stok outlet yang masih bisa dijual (qty > 0 dan belum kedaluwarsa).
@@ -473,7 +476,9 @@ class ProductController extends Controller
 
     /**
      * Cek barcode langsung dari form (tanpa menunggu simpan).
-     * Produk yang sudah dihapus (soft delete) tetap dihitung karena validasi unik juga menghitungnya.
+     * Produk yang sudah dihapus (soft delete) TIDAK dihitung (sama dengan validasi unik di ProductRequest).
+     * Hasil memuat status produk dan tautan daftar (semua status): daftar Produk bawaan hanya menampilkan
+     * status "Sudah", jadi produk berstatus lain (Listing, Free produk, dst.) tidak terlihat di sana.
      */
     public function checkBarcode(Request $request)
     {
@@ -489,7 +494,7 @@ class ProductController extends Controller
         $product = Product::query()
             ->where('code', $code)
             ->when($ignoreId > 0, fn ($query) => $query->where('id', '!=', $ignoreId))
-            ->first(['id', 'code', 'name', 'deleted_at']);
+            ->first(['id', 'code', 'name', 'status_produk', 'deleted_at']);
 
         return response()->json([
             'exists' => (bool) $product,
@@ -498,6 +503,9 @@ class ProductController extends Controller
                 'code' => $product->code,
                 'name' => $product->name,
                 'trashed' => $product->trashed(),
+                'status_produk' => $product->status_produk,
+                'status_label' => $product->status_produk_label,
+                'list_url' => route('product.index', ['search' => $product->code, 'status_produk' => 'all']),
             ] : null,
         ]);
     }
