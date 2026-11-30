@@ -397,6 +397,15 @@
             let reloadTimer = null;
 
             const CLEAR_RESULTS_AFTER_MS = 5000;        // hasil dibersihkan 5 detik setelah scan
+            // Scan vs ketik manual: scanner mengirim karakter sangat rapat (umumnya < 30 ms antar karakter),
+            // orang mengetik jauh lebih lambat. Entri yang terdeteksi DIKETIK tidak dicari otomatis: tunggu Enter.
+            const SCAN_MAX_GAP_MS = 50;                 // jeda antar karakter maksimum untuk dianggap scan
+            const SCAN_MIN_LENGTH = 4;                  // pencarian otomatis (tanpa Enter) hanya untuk entri scan sepanjang ini
+            const TYPED_IDLE_CLEAR_MS = 30000;          // ketikan yang ditinggalkan dibersihkan agar tidak menempel ke scan berikutnya
+            let typedIdleTimer = null;
+            let humanTyped = false;                     // true = entri saat ini diketik manual
+            let lastInputAt = 0;
+            let prevLength = 0;
             const AUTO_RELOAD_AFTER_MS = 5 * 60 * 1000; // reload otomatis setelah 5 menit tanpa aktivitas
 
             const rupiah = (value) => 'Rp ' + new Intl.NumberFormat('id-ID').format(Number(value || 0));
@@ -417,9 +426,18 @@
                 notice.classList.remove('is-visible');
             };
 
+            // Entri baru: lupakan status ketik/scan sebelumnya (dipanggil tiap input dikosongkan lewat kode).
+            const resetEntry = () => {
+                clearTimeout(typedIdleTimer);
+                humanTyped = false;
+                lastInputAt = 0;
+                prevLength = 0;
+            };
+
             const clearResults = () => {
                 results.clear();
                 input.value = '';
+                resetEntry();
                 hideNotice();
                 render();
                 input.focus();
@@ -516,7 +534,8 @@
                 }).join('');
             };
 
-            const lookup = async (barcode) => {
+            // typed = barcode diketik manual lalu Enter: bila gagal, teks dibiarkan (terpilih) supaya mudah dikoreksi.
+            const lookup = async (barcode, typed = false) => {
                 if (lookupInProgress === barcode) return;
 
                 lookupInProgress = barcode;
@@ -540,11 +559,17 @@
                     results.set(key, payload);
                     render();
                     input.value = '';
+                    resetEntry();
                     resetInactivityTimer();
                 } catch (error) {
                     showNotice(error.message || 'Terjadi kendala saat mengecek produk.');
-                    input.value = '';
-                    resetInactivityTimer();
+                    if (typed) {
+                        input.select();
+                    } else {
+                        input.value = '';
+                        resetEntry();
+                        resetInactivityTimer();
+                    }
                 } finally {
                     lookupInProgress = null;
                     input.focus();
@@ -552,14 +577,46 @@
             };
 
             input.addEventListener('input', () => {
-                resetInactivityTimer();
                 resetReloadTimer();
                 clearTimeout(lookupTimer);
-                const barcode = input.value.trim();
-                if (!barcode || lookupInProgress) return;
 
-                // Most cashier scanners send an Enter key, but the short
-                // debounce also supports scanners that only send characters.
+                const now = performance.now();
+                const length = input.value.length;
+                const added = length - prevLength;
+                const wasEmpty = prevLength === 0;
+                prevLength = length;
+
+                if (length === 0) {            // dikosongkan (hapus semua): mulai entri baru
+                    resetEntry();
+                    return;
+                }
+                if (wasEmpty) humanTyped = false;           // karakter pertama entri baru
+
+                if (added < 0) {
+                    humanTyped = true;                      // menghapus karakter = koreksi manual
+                } else if (!wasEmpty && added === 1 && now - lastInputAt > SCAN_MAX_GAP_MS) {
+                    humanTyped = true;                      // jeda antar karakter terlalu lama untuk scanner
+                }
+                lastInputAt = now;                          // (paste / banyak karakter sekaligus tetap dianggap scan)
+
+                if (humanTyped) {
+                    // Diketik manual: jangan cari otomatis dan jangan kosongkan isian. Tunggu Enter.
+                    clearTimeout(inactivityTimer);
+                    hideNotice();
+                    clearTimeout(typedIdleTimer);
+                    typedIdleTimer = setTimeout(() => {
+                        input.value = '';
+                        resetEntry();
+                    }, TYPED_IDLE_CLEAR_MS);
+                    return;
+                }
+
+                // Scan: perilaku lama. Kebanyakan scanner mengirim Enter, tetapi debounce singkat ini
+                // juga melayani scanner yang hanya mengirim karakter.
+                resetInactivityTimer();
+                const barcode = input.value.trim();
+                if (!barcode || lookupInProgress || barcode.length < SCAN_MIN_LENGTH) return;
+
                 lookupTimer = setTimeout(() => lookup(input.value.trim()), 120);
             });
 
@@ -567,7 +624,7 @@
                 event.preventDefault();
                 clearTimeout(lookupTimer);
                 const barcode = input.value.trim();
-                if (barcode) lookup(barcode);
+                if (barcode) lookup(barcode, humanTyped);
             });
 
             // Autofocus: saat load, refresh, kembali ke tab/halaman, klik di mana saja, atau blur.
