@@ -77,6 +77,17 @@
                         </form>
                     </div><!-- /.box-header -->
 
+                    @if ($search !== '' && count($products) === 0 && $selectedStatusProduk !== 'all')
+                        <div class="box-body" style="padding-bottom:0;">
+                            <div class="alert alert-warning" style="margin-bottom:0;">
+                                <i class="fa fa-info-circle"></i>
+                                Tidak ditemukan dengan filter <strong>Status Produk: {{ $statusProdukOptions[$selectedStatusProduk] ?? $selectedStatusProduk }}</strong>.
+                                Produk berstatus lain tidak ikut ditampilkan.
+                                <a href="{{ route('product.index', array_merge(request()->only(['search', 'category_id', 'lokasi', 'outlet_id']), ['status_produk' => 'all'])) }}">Cari di semua status</a>
+                            </div>
+                        </div>
+                    @endif
+
                     <div class="box-body table-responsive text-nowrap">
                         <table id="products-table" class="table table-bordered table-striped">
                             <thead>

@@ -55,8 +55,19 @@
                         $feedback.attr('class', 'help-block text-danger barcode-check-feedback').empty()
                             .append(document.createTextNode('Barcode sudah digunakan produk lain: '))
                             .append($('<strong>').text(res.product.name || res.product.code))
-                            .append(document.createTextNode(res.product.trashed ? ' (produk ini sudah dihapus)' : ''))
-                            .show();
+                            .append(document.createTextNode(res.product.trashed ? ' (produk ini sudah dihapus)' : ''));
+
+                        // Status produk + tautan daftar semua status: daftar Produk bawaan hanya menampilkan status "Sudah",
+                        // jadi produk berstatus lain tidak terlihat di sana walau barcodenya sudah terpakai.
+                        if (res.product.status_label) {
+                            $feedback.append(document.createTextNode(' | Status: ' + res.product.status_label));
+                        }
+                        if (res.product.list_url) {
+                            $feedback.append(document.createTextNode(' | '))
+                                .append($('<a>').attr({ href: res.product.list_url, target: '_blank', rel: 'noopener' })
+                                    .text('Lihat produk (semua status)'));
+                        }
+                        $feedback.show();
                     } else {
                         isDuplicate = false;
                         $group.removeClass('has-error').addClass('has-success');
