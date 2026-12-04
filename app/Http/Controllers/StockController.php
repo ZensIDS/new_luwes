@@ -525,7 +525,8 @@ class StockController extends Controller
 
         $stocks = $rows->map(function ($row) use ($stocksById) {
             $stock = $stocksById->get($row->last_stock_id);
-            if (! $stock) {
+            // Lewati stok yang produknya sudah dihapus (soft delete) / tidak ada
+            if (! $stock || ! $stock->product) {
                 return null;
             }
             $stock->qty = (int) ($row->total_qty ?? 0);

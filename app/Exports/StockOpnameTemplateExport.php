@@ -61,16 +61,16 @@ class StockOpnameTemplateExport implements FromCollection, WithHeadings, WithMap
         static $no = 0;
         $no++;
         $systemQty   = $stock->qty ?? 0;
-        $konvDisplay = $stock->product->konversiDisplay($systemQty);
+        $konvDisplay = $stock->product?->konversiDisplay($systemQty);
         return [
             $no,
-            $stock->product->code ? "'".$stock->product->code : '-',
-            $stock->product->name ?? '-',
+            $stock->product?->code ? "'".$stock->product->code : '-',
+            $stock->product?->name ?? '-',
             $stock->sku ? "'".$stock->sku : '-',
             $stock->expired_at
                 ? Carbon::parse($stock->expired_at)->format('d/m/Y')
                 : '-',
-            $stock->product->satuan ?? 'PCS',
+            $stock->product?->satuan ?? 'PCS',
             $systemQty.($konvDisplay && $konvDisplay !== '-' ? " ({$konvDisplay})" : ''),
             '', // Stok Fisik
             '', // Selisih
