@@ -12,7 +12,7 @@ class OutletPenjualanRekapSheet extends BaseLaporanTokoExport
 
     protected function makeMeta(): ReportMeta
     {
-        return ReportMeta::fromRequest($this->request, 'REKAP PENJUALAN OUTLET', 'Penjualan-Toko', ['outlet', 'kasir']);
+        return ReportMeta::fromRequest($this->request, 'REKAP PENJUALAN OUTLET', 'Penjualan-Toko', ['outlet', 'kasir', 'kategori']);
     }
 
     protected function sheetName(): string
@@ -45,10 +45,17 @@ class OutletPenjualanRekapSheet extends BaseLaporanTokoExport
             'from' => $first ?? 0, 'to' => $first === null ? -1 : $w->currentRow() - 1, 'sub' => true,
         ]);
 
-        $w->section('Lainnya');
-        $w->row(['Bon', (float) ($summary['bon'] ?? 0)]);
+        // Bon dan Setoran Akhir adalah angka kas per kasir, bukan per produk: disembunyikan saat filter kategori aktif.
+        $categoryFiltered = (bool) ($summary['category_filtered'] ?? false);
+
+        $w->section($categoryFiltered ? 'Lainnya (Bon dan Setoran Akhir tidak ditampilkan: laporan difilter kategori)' : 'Lainnya');
+        if (! $categoryFiltered) {
+            $w->row(['Bon', (float) ($summary['bon'] ?? 0)]);
+        }
         $w->row(['Total Voucher', (float) ($summary['total_voucher'] ?? 0)]);
-        $w->row(['Setoran Akhir', (float) ($summary['setoran_akhir'] ?? 0)]);
+        if (! $categoryFiltered) {
+            $w->row(['Setoran Akhir', (float) ($summary['setoran_akhir'] ?? 0)]);
+        }
         $w->row(['Jumlah Transaksi', (int) ($summary['jumlah_transaksi'] ?? 0)], [
             'fmt' => [2 => Theme::FMT_NUMBER],
         ]);

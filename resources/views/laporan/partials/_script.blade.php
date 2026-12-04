@@ -128,6 +128,46 @@ $(function () {
         $(this).closest('.modal').find('.js-rafaksi-select').val(null).trigger('change');
     });
 
+    // ---- Kategori produk: "Semua kategori" (default) atau pilih beberapa (Select2 multi) ----
+    $(document).on('shown.bs.modal', '.rpt-modal', function () {
+        var modal = $(this);
+        modal.find('.js-category-select').each(function () {
+            var el = $(this);
+            if (el.data('select2')) { return; }
+            el.select2({
+                dropdownParent: modal,
+                width: '100%',
+                closeOnSelect: false,
+                placeholder: el.data('placeholder') || '',
+                language: { noResults: function () { return 'Kategori tidak ditemukan'; } }
+            });
+        });
+    });
+
+    $(document).on('change', '.js-category-mode', function () {
+        var modal = $(this).closest('.modal'), selected = modal.find('.js-category-mode:checked').val() === 'selected';
+        modal.find('.js-category-picker').toggle(selected);
+        if (!selected) { modal.find('.js-category-select').val(null).trigger('change'); }
+        modal.find('.js-category-error').hide();
+    });
+
+    $(document).on('change', '.js-category-select', function () {
+        var modal = $(this).closest('.modal'), n = (modal.find('.js-category-select').val() || []).length;
+        modal.find('.js-category-count').text(n + ' dipilih');
+        if (n) { modal.find('.js-category-error').hide(); }
+    });
+
+    $(document).on('click', '.js-category-all', function (e) {
+        e.preventDefault();
+        var sel = $(this).closest('.modal').find('.js-category-select');
+        sel.val(sel.find('option').map(function () { return this.value; }).get()).trigger('change');
+    });
+
+    $(document).on('click', '.js-category-none', function (e) {
+        e.preventDefault();
+        $(this).closest('.modal').find('.js-category-select').val(null).trigger('change');
+    });
+
     // Kumpulkan semua input ber-data-param; nilai kosong (termasuk array kosong) tidak dikirim.
     function collectParams(modal) {
         var params = {};
@@ -141,6 +181,11 @@ $(function () {
     // true bila mode "Pilih rafaksi tertentu" aktif tetapi belum ada yang dipilih.
     function rafaksiMissing(modal, params) {
         return modal.find('.js-rafaksi-mode:checked').val() === 'selected' && !params.promotion_ids;
+    }
+
+    // true bila mode "Pilih kategori tertentu" aktif tetapi belum ada yang dipilih.
+    function categoryMissing(modal, params) {
+        return modal.find('.js-category-mode:checked').val() === 'selected' && !params.category_ids;
     }
 
     // ---- Preview laporan (tanpa unduh) ----
@@ -183,6 +228,7 @@ $(function () {
 
         modal.find('.rpt-error').hide();
         if (rafaksiMissing(modal, params)) { modal.find('.js-rafaksi-error').show(); return; }
+        if (categoryMissing(modal, params)) { modal.find('.js-category-error').show(); return; }
         if (modal.find('.js-brand[data-required]').length && !params.brand) { modal.find('.js-brand-error').show(); return; }
         if (params.tanggal_mulai && params.tanggal_selesai && params.tanggal_mulai > params.tanggal_selesai) { modal.find('.js-date-error').show(); return; }
 
@@ -209,6 +255,11 @@ $(function () {
 
         if (rafaksiMissing(modal, params)) {
             modal.find('.js-rafaksi-error').show();
+            return;
+        }
+
+        if (categoryMissing(modal, params)) {
+            modal.find('.js-category-error').show();
             return;
         }
 

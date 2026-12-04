@@ -1,6 +1,6 @@
 {{--
     Modal filter laporan.
-    Variabel: $r (definisi laporan), $outlets, $cashiers, $rafaksis (opsional).
+    Variabel: $r (definisi laporan), $outlets, $cashiers, $rafaksis (opsional), $categories (opsional).
     Setiap input memakai atribut data-param, nama parameter query saat export.
 --}}
 <div id="modal_{{ $r['id'] }}" class="modal fade rpt-modal" tabindex="-1" role="dialog">
@@ -120,6 +120,35 @@
                                 Periode laporan mengikuti tanggal rafaksi yang dipilih; tiap rafaksi tampil sebagai tabel sendiri.
                             </span>
                             <p class="rpt-error js-rafaksi-error"><i class="fa fa-exclamation-circle"></i> Pilih minimal satu rafaksi, atau pilih "Semua rafaksi".</p>
+                        </div>
+                    </div>
+                @endif
+
+                @if (!empty($r['category']))
+                    {{-- Kosong = semua kategori (default); "Pilih kategori" mengirim category_ids[] (boleh lebih dari satu). --}}
+                    <div class="form-group js-category-box">
+                        <label>Kategori Produk</label>
+                        <div class="rpt-choice">
+                            <label class="radio-inline">
+                                <input type="radio" class="js-category-mode" name="category_mode_{{ $r['id'] }}" value="all" checked> Semua kategori
+                            </label>
+                            <label class="radio-inline">
+                                <input type="radio" class="js-category-mode" name="category_mode_{{ $r['id'] }}" value="selected"> Pilih kategori tertentu
+                            </label>
+                        </div>
+                        <div class="js-category-picker" style="display:none; margin-top:8px;">
+                            <select class="form-control js-category-select" data-param="category_ids" multiple style="width:100%;"
+                                data-placeholder="Klik / ketik nama kategori, boleh lebih dari satu">
+                                @foreach (($categories ?? []) as $category)
+                                    <option value="{{ $category->id }}">{{ $category->name }}</option>
+                                @endforeach
+                            </select>
+                            <span class="help-block" style="margin-bottom:0;">
+                                <a href="#" class="js-category-all">Pilih semua</a> &middot; <a href="#" class="js-category-none">Kosongkan</a>
+                                &middot; <span class="js-category-count">0 dipilih</span>.
+                                Bon dan Setoran Akhir tidak ditampilkan bila laporan difilter per kategori.
+                            </span>
+                            <p class="rpt-error js-category-error"><i class="fa fa-exclamation-circle"></i> Pilih minimal satu kategori, atau pilih "Semua kategori".</p>
                         </div>
                     </div>
                 @endif

@@ -1,6 +1,6 @@
 <table>
     <thead>
-        <tr><th colspan="12">LAPORAN PENJUALAN OUTLET</th></tr>
+        <tr><th colspan="12">LAPORAN PENJUALAN OUTLET@if (!empty($category_ids)) - Kategori: {{ \App\Models\Category::whereIn('id', $category_ids)->orderBy('name')->pluck('name')->implode(', ') }}@endif</th></tr>
         <tr>
             <th>Tanggal</th><th>Invoice</th><th>Outlet</th><th>Kasir</th><th>Jenis</th>
             <th>Barcode</th><th>Produk</th><th>Qty</th><th>Harga Satuan</th>
@@ -29,9 +29,13 @@
         @foreach ($paymentMethods as $method => $amount)
             <tr><td>{{ $method }}</td><td>{{ $amount }}</td></tr>
         @endforeach
-        <tr><td>Bon</td><td>{{ $summary['bon'] }}</td></tr>
+        @if (empty($summary['category_filtered']))
+            <tr><td>Bon</td><td>{{ $summary['bon'] }}</td></tr>
+        @endif
         <tr><td>Total Voucher</td><td>{{ $summary['total_voucher'] }}</td></tr>
-        <tr><td>Setoran Akhir</td><td>{{ $summary['setoran_akhir'] }}</td></tr>
+        @if (empty($summary['category_filtered']))
+            <tr><td>Setoran Akhir</td><td>{{ $summary['setoran_akhir'] }}</td></tr>
+        @endif
         <tr><td>Jumlah Transaksi</td><td>{{ $summary['jumlah_transaksi'] }}</td></tr>
     </tbody>
 </table>

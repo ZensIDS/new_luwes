@@ -32,6 +32,7 @@ class OutletLaporanService
             'kasir_id' => $request->filled('kasir_id') ? (int) $request->input('kasir_id') : null,
             'promotion_id' => count($promotionIds) === 1 ? $promotionIds[0] : null,
             'promotion_ids' => $promotionIds,
+            'category_ids' => self::categoryIdsFromRequest($request),
             'mulai' => $start->toDateString(),
             'selesai' => $end->toDateString(),
         ];
@@ -48,6 +49,25 @@ class OutletLaporanService
         $raw = array_merge(
             (array) $request->input('promotion_ids', []),
             $request->filled('promotion_id') ? [$request->input('promotion_id')] : []
+        );
+
+        return array_values(array_unique(array_filter(
+            array_map('intval', array_filter($raw, 'is_scalar')),
+            fn ($id) => $id > 0
+        )));
+    }
+
+    /**
+     * Kategori produk terpilih dari request: `category_ids[]` (boleh lebih dari satu) atau `category_id` (satu).
+     * Kosong = semua kategori (tanpa filter).
+     *
+     * @return int[]
+     */
+    public static function categoryIdsFromRequest(Request $request): array
+    {
+        $raw = array_merge(
+            (array) $request->input('category_ids', []),
+            $request->filled('category_id') ? [$request->input('category_id')] : []
         );
 
         return array_values(array_unique(array_filter(
@@ -102,6 +122,13 @@ class OutletLaporanService
         return mb_strtoupper(explode(' ', $name, 2)[0], 'UTF-8');
     }
 
+    /** @param int[] $categoryIds kosong = semua kategori */
+    protected function inCategories(?Product $product, array $categoryIds): bool
+    {
+        return $categoryIds === []
+            || ($product !== null && in_array((int) $product->category_id, $categoryIds, true));
+    }
+
     protected function inBrand(?Product $product, string $brand): bool
     {
         return $product !== null && self::brandKeyOf((string) $product->name) === $brand;
@@ -118,10 +145,12 @@ class OutletLaporanService
         [$start, $end] = $this->dateRange($request);
         $outletId = $this->outletId($request);
         $cashierId = $request->filled('kasir_id') ? (int) $request->input('kasir_id') : null;
+        $categoryIds = self::categoryIdsFromRequest($request); // kosong = semua kategori
         $brandStats = [];
 
         $sales = $this->saleQuery($start, $end, $outletId, $cashierId)
             ->when($brand !== null, fn ($query) => $query->whereHas('items.product', fn ($p) => $p->whereRaw(PriceFolderIndex::keySql().' = ?', [$brand])))
+            ->when($categoryIds !== [], fn ($query) => $query->whereHas('items.product', fn ($p) => $p->whereIn('category_id', $categoryIds)))
             ->with([
                 'outlet', 'kasir', 'cashierShift', 'paymentMethod',
                 'items.product', 'vouchers.products',
@@ -140,6 +169,9 @@ class OutletLaporanService
             foreach ($sale->items as $item) {
                 if ($brand !== null && ! $this->inBrand($item->product, $brand)) {
                     continue;
+                }
+                if (! $this->inCategories($item->product, $categoryIds)) {
+                    continue; // di luar kategori terpilih (voucher tetap dialokasikan dari seluruh item nota)
                 }
 
                 $returnedQty = (float) ($returnedByItem[$item->id] ?? 0);
@@ -192,13 +224,16 @@ class OutletLaporanService
         $refunds = $this->refundQuery($start, $end, $outletId)
             ->when($brand !== null, fn ($query) => $query->whereHas('items', fn ($i) => $i->where('type', 'replacement')
                 ->whereHas('product', fn ($p) => $p->whereRaw(PriceFolderIndex::keySql().' = ?', [$brand]))))
+            ->when($categoryIds !== [], fn ($query) => $query->whereHas('items', fn ($i) => $i->where('type', 'replacement')
+                ->whereHas('product', fn ($p) => $p->whereIn('category_id', $categoryIds))))
             ->with(['outlet', 'penjualan.kasir', 'penjualan.cashierShift', 'items.product'])
             ->orderBy('created_at')->orderBy('id')->get();
 
         foreach ($refunds as $refund) {
             $replacementTotal = 0.0;
             $replacementItems = $refund->items->where('type', 'replacement')
-                ->filter(fn ($item) => $brand === null || $this->inBrand($item->product, $brand));
+                ->filter(fn ($item) => $brand === null || $this->inBrand($item->product, $brand))
+                ->filter(fn ($item) => $this->inCategories($item->product, $categoryIds));
             foreach ($replacementItems as $item) {
                 $qty = (float) ($item->qty ?? 0);
                 $unitPrice = (float) ($item->unit_price ?? 0);
@@ -234,8 +269,11 @@ class OutletLaporanService
         }
 
         $paymentMethods = $transactions->groupBy('payment_method')->map(fn ($items) => (float) $items->sum('total'));
-        $bon = $this->bonTotal($start, $end, $outletId, $cashierId);
-        $setoranAkhir = $this->setoranTotal($start, $end, $outletId, $cashierId);
+        // Bon dan Setoran Akhir adalah angka kas per kasir, bukan per produk. Saat filter kategori aktif
+        // keduanya tidak bisa dipecah per kategori, jadi dikosongkan (null) dan disembunyikan di Rekap.
+        $categoryFiltered = $categoryIds !== [];
+        $bon = $categoryFiltered ? null : $this->bonTotal($start, $end, $outletId, $cashierId);
+        $setoranAkhir = $categoryFiltered ? null : $this->setoranTotal($start, $end, $outletId, $cashierId);
         $displayRows = $this->withRowSpans(
             $rows->sortBy([['outlet', 'asc'], ['invoice', 'asc'], ['tanggal', 'asc']])->values(),
             ['invoice', 'outlet', 'kasir', 'type'],
@@ -253,9 +291,74 @@ class OutletLaporanService
                 'total_voucher' => $totalVoucher,
                 'setoran_akhir' => $setoranAkhir,
                 'jumlah_transaksi' => $transactions->count(),
+                'category_filtered' => $categoryFiltered,
             ],
             ...$this->filters($request),
         ];
+    }
+
+    /**
+     * Penjualan per sesi kassa per metode bayar, hanya barang pada kategori terpilih (untuk Laporan Kassa Harian).
+     * Nota paid, nilai = harga x qty dikurangi alokasi voucher/cashback (sama dengan Penjualan Outlet).
+     * Retur dihitung di sesi tempat retur dicatat: selisih (barang pengganti - barang retur) pada kategori itu;
+     * negatif mengurangi Tunai (uang kembali), positif menambah metode bayar retur (default Tunai).
+     *
+     * @param  int[]  $sessionIds
+     * @param  int[]  $categoryIds
+     * @return array<int, array<string, float>> [id sesi => [nama metode bayar => nilai]]
+     */
+    public function categorySalesBySession(array $sessionIds, array $categoryIds): array
+    {
+        $result = [];
+        if (! $sessionIds || ! $categoryIds) {
+            return $result;
+        }
+
+        $sales = Penjualan::query()
+            ->whereIn('cashier_session_id', $sessionIds)
+            ->where('status', 'paid')
+            ->whereHas('items.product', fn ($p) => $p->whereIn('category_id', $categoryIds))
+            ->with(['items.product', 'vouchers.products'])
+            ->get();
+
+        foreach ($sales as $sale) {
+            $voucherByItem = $this->voucherAllocation($sale);
+            $method = trim((string) $sale->payment_method_name) ?: 'Tunai';
+            $total = 0.0;
+            foreach ($sale->items as $item) {
+                if (! $this->inCategories($item->product, $categoryIds)) {
+                    continue;
+                }
+                $total += (float) $item->price * (float) $item->qty - (float) ($voucherByItem[$item->id] ?? 0);
+            }
+            $sid = (int) $sale->cashier_session_id;
+            $result[$sid][$method] = ($result[$sid][$method] ?? 0.0) + max(0.0, $total);
+        }
+
+        $refunds = RefundPenjualan::query()
+            ->whereIn('cashier_session_id', $sessionIds)
+            ->whereHas('items.product', fn ($p) => $p->whereIn('category_id', $categoryIds))
+            ->with('items.product')
+            ->get();
+
+        foreach ($refunds as $refund) {
+            $net = 0.0;
+            foreach ($refund->items as $item) {
+                if (! $this->inCategories($item->product, $categoryIds)) {
+                    continue;
+                }
+                $amount = (float) ($item->subtotal ?? ((float) $item->qty * (float) $item->unit_price));
+                $net += $item->type === 'replacement' ? $amount : -$amount;
+            }
+            if (abs($net) < 0.005) {
+                continue;
+            }
+            $sid = (int) $refund->cashier_session_id;
+            $method = $net < 0 ? 'Tunai' : (trim((string) $refund->payment_method_name) ?: 'Tunai');
+            $result[$sid][$method] = ($result[$sid][$method] ?? 0.0) + $net;
+        }
+
+        return $result;
     }
 
     public function rafaksi(Request $request): array
