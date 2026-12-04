@@ -462,8 +462,8 @@
         function minBadge(p) {
             if (!p) return '';
             let h = p.min_source === 'auto'
-                ? ' <span class="label label-primary" title="Hasil hitung penjualan 3 bulan di toko ini">auto</span>'
-                : ' <span class="label label-default" title="Penjualan di toko ini belum cukup 3 bulan: min stok 0, tidak ditandai kurang">belum cukup data</span>';
+                ? ' <span class="label label-primary" title="Hasil hitung barang masuk 3 bulan di toko ini">auto</span>'
+                : ' <span class="label label-default" title="Barang masuk di toko ini belum cukup 3 bulan: min stok 0, tidak ditandai kurang">belum cukup data</span>';
             if (Number(p.min_adjustment_pct) > 0) {
                 h += ' <span class="label label-warning" title="Adjustment aktif">+adj ' + Number(p.min_adjustment_pct) + '%</span>';
             }

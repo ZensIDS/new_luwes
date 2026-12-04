@@ -83,7 +83,7 @@ class PembelianController extends Controller
 
             $product->stock_count        = $currentStock;
             $product->effective_min      = $effectiveMin;                       // min final (dipakai form PO)
-            $product->min_source         = $min['source'] ?? 'manual';          // auto | manual
+            $product->min_source         = $min['source'] ?? 'insufficient';          // auto | insufficient
             $product->min_adjustment_pct = (float) ($min['adjustment_pct'] ?? 0);
             $product->is_under_minimum   = $currentStock < $effectiveMin;       // K5: stok < min
 

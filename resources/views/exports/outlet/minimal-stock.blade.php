@@ -1,3 +1,7 @@
+@php
+    $isReceipts = \App\Services\MinimumStockCalculator::activeBasis() === \App\Services\MinimumStockCalculator::BASIS_RECEIPTS;
+    $colspan = $isReceipts ? 13 : 14;
+@endphp
 <!doctype html>
 <html>
 
@@ -38,8 +42,8 @@
 <body>
     @include('exports.pdf._header')
     <div class="report-title">LAPORAN MINIMAL STOCK GUDANG &amp; ALOKASI PO</div>
-    <div class="report-periode">Per tanggal {{ $asOf }} | Periode penjualan {{ $windowStart }} s/d
-        {{ $windowEnd }}</div>
+    <div class="report-periode">Per tanggal {{ $asOf }} | Periode {{ $isReceipts ? 'barang masuk' : 'penjualan' }}
+        {{ $windowStart }} s/d {{ $windowEnd }}</div>
     <table>
         <thead>
             <tr>
@@ -47,9 +51,11 @@
                 <th>Barcode</th>
                 <th>Produk</th>
                 <th>Kategori</th>
-                <th>Avg Jual/Bln</th>
-                <th>Penjualan Pertama</th>
-                <th>Min Manual</th>
+                <th>{{ $isReceipts ? 'Avg Masuk/Bln' : 'Avg Jual/Bln' }}</th>
+                <th>{{ $isReceipts ? 'Masuk Pertama' : 'Penjualan Pertama' }}</th>
+                @unless ($isReceipts)
+                    <th>Min Manual</th>
+                @endunless
                 <th>Min Dasar</th>
                 <th>Adj %</th>
                 <th>Min Final</th>
@@ -69,7 +75,9 @@
                     <td class="tc">{{ number_format($row['average_sold'], 2, ',', '.') }}</td>
                     <td class="tc">
                         {{ $row['first_sale'] ? \Carbon\Carbon::parse($row['first_sale'])->format('d/m/Y') : '-' }}</td>
-                    <td class="tc">{{ $row['manual_min_stock'] }}</td>
+                    @unless ($isReceipts)
+                        <td class="tc">{{ $row['manual_min_stock'] }}</td>
+                    @endunless
                     <td class="tc">{{ $row['base_min_stock'] }}</td>
                     <td class="tc {{ $row['adjustment_pct'] > 0 ? 'adj' : '' }}">
                         {{ $row['adjustment_pct'] > 0 ? rtrim(rtrim(number_format($row['adjustment_pct'], 2, ',', '.'), '0'), ',') : '-' }}
@@ -80,16 +88,26 @@
                     <td class="tc {{ $row['status'] === 'out_of_stock' ? 'danger' : '' }}">
                         {{ $row['status'] === 'out_of_stock' ? 'Out of Stock' : 'Normal' }}</td>
                     <td>{{ $row['calculation_status'] }}</td>
-            </tr>@empty<tr>
-                    <td colspan="14" class="tc">Tidak ada data</td>
+                </tr>
+            @empty
+                <tr>
+                    <td colspan="{{ $colspan }}" class="tc">Tidak ada data</td>
                 </tr>
             @endforelse
         </tbody>
     </table>
-    <p>Min Dasar: hasil hitung 3 bulan (jumlah semua outlet) bila produk sudah punya 3 bulan data penjualan, selain itu
-        memakai Min Manual. Min Final = Min Dasar + adjustment aktif (Adj %). Faktor PO per outlet: 1 PO/bulan = 2,5; 2
-        = 1,875; 3 = 1,25; 4 atau lebih = 0,625. Status Out of Stock bila stok gudang &lt; Min Final. Saran PO = Min
-        Final - stok gudang (bila Out of Stock).</p>
+    @if ($isReceipts)
+        <p>Min Dasar: hasil hitung 3 bulan barang masuk toko (DO + POUT yang diterima, jumlah semua outlet). Produk yang
+            belum punya data barang masuk 3 bulan bernilai 0 (belum cukup data); min manual produk tidak dipakai. Min
+            Final = Min Dasar + adjustment aktif (Adj %). Faktor per outlet dari jumlah penerimaan (DO + POUT) per
+            bulan: 1 = 2,5; 2 = 1,875; 3 = 1,25; 4 atau lebih = 0,625. Status Out of Stock bila stok gudang &lt; Min
+            Final. Saran PO = Min Final - stok gudang (bila Out of Stock).</p>
+    @else
+        <p>Min Dasar: hasil hitung 3 bulan (jumlah semua outlet) bila produk sudah punya 3 bulan data penjualan, selain
+            itu memakai Min Manual. Min Final = Min Dasar + adjustment aktif (Adj %). Faktor PO per outlet: 1 PO/bulan =
+            2,5; 2 = 1,875; 3 = 1,25; 4 atau lebih = 0,625. Status Out of Stock bila stok gudang &lt; Min Final. Saran PO
+            = Min Final - stok gudang (bila Out of Stock).</p>
+    @endif
 </body>
 
 </html>

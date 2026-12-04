@@ -44,7 +44,7 @@ class ProductMinimumAdjustmentController extends Controller
                     'min_stock'     => $p->min_stock,                              // default manual
                     'min_dasar'     => $min['min_dasar'] ?? (int) $p->min_stock,
                     'effective_min' => $min['min_final'] ?? (int) $p->min_stock,   // min final
-                    'min_source'    => $min['source'] ?? 'manual',
+                    'min_source'    => $min['source'] ?? 'insufficient',
                     'active_from'   => $adj?->active_from?->format('d M Y'),
                     'active_until'  => $adj?->active_until?->format('d M Y'),
                 ];

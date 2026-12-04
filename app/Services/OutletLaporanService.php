@@ -528,7 +528,9 @@ class OutletLaporanService
                 'suggested_po_qty' => $outOfStock ? max(0, $minFinal - $currentQty) : 0,
                 'status' => $outOfStock ? 'out_of_stock' : 'normal',
                 'source' => $min['source'],
-                'calculation_status' => ($isAuto ? 'auto (3 bulan)' : 'manual (belum 3 bulan)')
+                'calculation_status' => ($isAuto
+                    ? (($min['basis'] ?? 'sales') === 'receipts' ? 'auto (3 bulan barang masuk)' : 'auto (3 bulan)')
+                    : (($min['source'] ?? '') === 'manual' ? 'manual (belum 3 bulan)' : 'belum cukup data (min 0)'))
                     .($adjustmentPct > 0 ? ' + adj '.rtrim(rtrim(number_format($adjustmentPct, 2, '.', ''), '0'), '.').'%' : ''),
             ]);
         }

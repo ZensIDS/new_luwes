@@ -32,9 +32,10 @@ class LowStockService
         Cache::forget(self::cacheKey(now()->toDateString()));
     }
 
+    /** Kunci cache memuat basis aktif, supaya peta lama tidak terpakai setelah saklar basis diganti. */
     private static function cacheKey(string $date): string
     {
-        return 'low_stock:min_map:'.$date;
+        return 'low_stock:min_map:'.MinimumStockCalculator::activeBasis().':'.$date;
     }
 
     /**
