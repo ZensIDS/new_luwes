@@ -58,7 +58,7 @@ class OutletMinimalStockExport extends BaseLaporanTokoExport
         foreach ($data['rows'] ?? [] as $row) {
             $stock = (float) $row['stock_qty'];
             $min = (float) $row['min_stock'];
-            $manual = $row['source'] === 'manual';
+            $manual = $row['source'] !== 'auto';
             $hasAdjustment = (float) $row['adjustment_pct'] > 0;
 
             if ($row['status'] === 'out_of_stock') {
@@ -75,7 +75,7 @@ class OutletMinimalStockExport extends BaseLaporanTokoExport
                 // Ada adjustment aktif: tandai Min Final (kuning).
                 $cells[3] = ['fill' => Theme::WARN_BG, 'font' => Theme::WARN_FG, 'bold' => true];
             } elseif ($manual) {
-                // Belum 3 bulan penjualan: min stock memakai nilai manual (biru).
+                // Belum cukup data 3 bulan: bukan hasil hitung otomatis (biru).
                 $cells[3] = ['fill' => Theme::INFO_BG, 'font' => Theme::INFO_FG, 'bold' => true];
             }
 

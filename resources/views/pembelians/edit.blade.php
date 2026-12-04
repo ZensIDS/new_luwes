@@ -458,8 +458,8 @@
         function minBadge(p) {
             if (!p) return '';
             var h = p.min_source === 'auto'
-                ? ' <span class="label label-primary" title="Hasil hitung penjualan 3 bulan">auto</span>'
-                : ' <span class="label label-default" title="Default manual (belum 3 bulan data penjualan)">manual</span>';
+                ? ' <span class="label label-primary" title="Hasil hitung barang masuk toko 3 bulan">auto</span>'
+                : ' <span class="label label-default" title="Belum cukup data barang masuk 3 bulan: min 0 (min manual tidak dipakai)">belum cukup data</span>';
             if (Number(p.min_adjustment_pct) > 0) {
                 h += ' <span class="label label-warning" title="Adjustment aktif">+adj ' + Number(p.min_adjustment_pct) + '%</span>';
             }

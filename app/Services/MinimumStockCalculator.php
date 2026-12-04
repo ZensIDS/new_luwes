@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\DeliveryOrder;
 use App\Models\OutletPurchase;
 use App\Models\Product;
 use App\Models\ProductMinimumAdjustment;
@@ -23,10 +24,23 @@ use Illuminate\Support\Facades\DB;
  *  - Faktor    = 1 => 2,5 | 2 => 1,875 | 3 => 1,25 | 4 => 0,625.
  *  - Eligible  = penjualan pertama ada di bulan awal jendela atau lebih lama.
  *  - Min stok  = eligible ? CEIL(rata-rata terjual per bulan x faktor) : products.min_stock (default manual).
+ *    Basis receipts: min manual (products.min_stock) TIDAK dipakai; belum eligible = min 0 (source "insufficient").
  *
  * Untuk gudang (PO): min dasar produk = JUMLAH min tiap outlet; produk eligible bila penjualan pertamanya di
  * outlet mana pun sudah memenuhi syarat. Adjustment aktif (product_minimum_adjustments) menambah min dasar:
  *   min_final = CEIL(min_dasar x (1 + persen / 100)).
+ *
+ * BASIS (config/min_stock.php, MIN_STOCK_BASIS):
+ *  - sales    : rumus di atas apa adanya (rollback).
+ *  - receipts : "penjualan" diganti BARANG MASUK toko 3 bulan (default).
+ *      Qty       = SUM(qty_in) movement penerimaan toko (type in, owner_id terisi, reference DO/POUT final),
+ *                  ditambah fallback DO lama: DO delivered/completed yang TIDAK punya movement toko,
+ *                  qty = qty_sent, tanggal = COALESCE(received_date, delivery_date, tanggal dibuat).
+ *      Frekuensi = jumlah dokumen penerimaan (DO + POUT) per outlet di jendela / 3, dibulatkan ke atas, 1..4.
+ *      Eligible  = barang masuk pertama ada di bulan awal jendela atau lebih lama.
+ *      Retur penjualan, Set Stock, pelunasan stok minus, retur outlet ke gudang BUKAN barang masuk.
+ *    Guard lonjakan (config min_stock.spike_cap, default 2): qty tiap bulan dipotong maksimal 2 x median bulanan.
+ *    Faktor, pembulatan, adjustment, dan jendela sama dengan basis sales.
  *
  * Semua pengambilan data memakai agregasi SQL (bukan memuat seluruh riwayat penjualan ke memori).
  */
@@ -35,6 +49,36 @@ class MinimumStockCalculator
     public const MONTHS = 3;
 
     private const FACTORS = [1 => 2.5, 2 => 1.875, 3 => 1.25, 4 => 0.625];
+
+    public const BASIS_SALES = 'sales';
+
+    public const BASIS_RECEIPTS = 'receipts';
+
+    private const DO_FINAL = ['delivered', 'completed'];
+
+    /** Basis aktif dari config (nilai tak dikenal jatuh ke receipts). */
+    public static function activeBasis(): string
+    {
+        return config('min_stock.basis', self::BASIS_RECEIPTS) === self::BASIS_SALES
+            ? self::BASIS_SALES
+            : self::BASIS_RECEIPTS;
+    }
+
+    /** Agregat sesuai basis aktif (struktur kembalian sama dengan salesAggregates). */
+    public function basisAggregates(Carbon $windowStart, Carbon $windowEnd, ?int $outletId = null, ?array $productIds = null): array
+    {
+        return self::activeBasis() === self::BASIS_SALES
+            ? $this->salesAggregates($windowStart, $windowEnd, $outletId, $productIds)
+            : $this->receiptAggregates($windowStart, $windowEnd, $outletId, $productIds);
+    }
+
+    /** Jumlah kejadian per outlet sesuai basis aktif: outlet_id => total. */
+    public function basisEventCounts(Carbon $windowStart, Carbon $windowEnd, ?int $outletId = null): Collection
+    {
+        return self::activeBasis() === self::BASIS_SALES
+            ? $this->poCounts($windowStart, $windowEnd, $outletId)
+            : $this->receiptEventCounts($windowStart, $windowEnd, $outletId);
+    }
 
     /** @return array{0: Carbon, 1: Carbon} [awal jendela, akhir jendela] */
     public function window(?Carbon $asOf = null): array
@@ -144,6 +188,237 @@ class MinimumStockCalculator
         return ['sales' => $sales, 'first_sales' => $firstSales];
     }
 
+    /**
+     * Barang masuk toko di jendela dan masuk pertama, per "outlet-produk" (basis receipts).
+     * Struktur kembalian sama dengan salesAggregates(): sales = qty masuk, first_sales = masuk pertama.
+     *
+     * @param  array<int>|null  $productIds  null = semua produk
+     * @return array{sales: Collection, first_sales: Collection}
+     */
+    public function receiptAggregates(Carbon $windowStart, Carbon $windowEnd, ?int $outletId = null, ?array $productIds = null): array
+    {
+        if ($productIds !== null && $productIds === []) {
+            return ['sales' => collect(), 'first_sales' => collect()];
+        }
+
+        $monthly = []; // "outlet-produk" => [Y-m => qty masuk]
+        $firstSales = collect();
+
+        // 1) Movement penerimaan toko (DO + POUT final): masuk pertama (sampai akhir jendela) dan qty per bulan di jendela.
+        foreach ([DeliveryOrder::class, OutletPurchase::class] as $type) {
+            $this->receiptMovementsQuery($type, $outletId, $productIds)
+                ->where('m.created_at', '<=', $windowEnd)
+                ->groupBy('m.owner_id', 'm.product_id')
+                ->selectRaw('m.owner_id AS outlet_id, m.product_id, MIN(m.created_at) AS first_at')
+                ->get()
+                ->each(fn ($row) => $this->keepEarliest($firstSales, $row->outlet_id.'-'.$row->product_id, Carbon::parse($row->first_at)));
+
+            $this->receiptMovementsQuery($type, $outletId, $productIds)
+                ->where('m.created_at', '>=', $windowStart)
+                ->where('m.created_at', '<=', $windowEnd)
+                ->groupBy('m.owner_id', 'm.product_id', DB::raw("DATE_FORMAT(m.created_at, '%Y-%m')"))
+                ->selectRaw("m.owner_id AS outlet_id, m.product_id, DATE_FORMAT(m.created_at, '%Y-%m') AS ym, SUM(m.qty_in) AS qty")
+                ->get()
+                ->each(function ($row) use (&$monthly) {
+                    $key = $row->outlet_id.'-'.$row->product_id;
+                    $monthly[$key][$row->ym] = ($monthly[$key][$row->ym] ?? 0) + (float) $row->qty;
+                });
+        }
+
+        // 2) Fallback DO lama (tanpa movement toko): qty_sent dan tanggal terima.
+        $dateExpr = 'COALESCE(d.received_date, d.delivery_date, DATE(d.created_at))';
+
+        $this->legacyDoItemsQuery($outletId, $productIds)
+            ->whereRaw("{$dateExpr} <= ?", [$windowEnd->toDateString()])
+            ->groupBy('d.owner_id', 'i.product_id')
+            ->selectRaw("d.owner_id AS outlet_id, i.product_id, MIN({$dateExpr}) AS first_at")
+            ->get()
+            ->each(fn ($row) => $this->keepEarliest($firstSales, $row->outlet_id.'-'.$row->product_id, Carbon::parse($row->first_at)));
+
+        $this->legacyDoItemsQuery($outletId, $productIds)
+            ->whereRaw("{$dateExpr} >= ?", [$windowStart->toDateString()])
+            ->whereRaw("{$dateExpr} <= ?", [$windowEnd->toDateString()])
+            ->groupBy('d.owner_id', 'i.product_id', DB::raw("DATE_FORMAT({$dateExpr}, '%Y-%m')"))
+            ->selectRaw("d.owner_id AS outlet_id, i.product_id, DATE_FORMAT({$dateExpr}, '%Y-%m') AS ym, SUM(i.qty_sent) AS qty")
+            ->get()
+            ->each(function ($row) use (&$monthly) {
+                $key = $row->outlet_id.'-'.$row->product_id;
+                $monthly[$key][$row->ym] = ($monthly[$key][$row->ym] ?? 0) + (float) $row->qty;
+            });
+
+        // 3) Total jendela per outlet-produk, dengan guard lonjakan (H1) bila aktif.
+        $months = $this->windowMonths($windowStart, $windowEnd);
+        $sales = collect();
+        foreach ($monthly as $key => $byMonth) {
+            $values = array_map(fn ($ym) => (float) ($byMonth[$ym] ?? 0), $months);
+            $sales[$key] = $this->cappedTotal($values);
+        }
+
+        return ['sales' => $sales, 'first_sales' => $firstSales];
+    }
+
+    /** @return array<int, string> daftar bulan "Y-m" di jendela (3 bulan). */
+    public function windowMonths(Carbon $windowStart, Carbon $windowEnd): array
+    {
+        $months = [];
+        for ($m = $windowStart->copy()->startOfMonth(); $m->lte($windowEnd); $m->addMonth()) {
+            $months[] = $m->format('Y-m');
+        }
+
+        return $months;
+    }
+
+    /**
+     * Guard lonjakan (Tahap H1, hanya basis receipts): qty tiap bulan dipotong maksimal
+     * (spike_cap x median bulanan). Median 0 memakai rata-rata sebagai pembanding. spike_cap <= 0 = guard mati.
+     * Produk dengan masuk stabil tidak berubah; yang punya satu bulan melonjak (stok awal / kiriman sekali) dipotong.
+     *
+     * @param  array<int, float>  $monthly  qty per bulan jendela (bulan tanpa masuk = 0)
+     */
+    public function cappedTotal(array $monthly): float
+    {
+        $multiplier = (float) config('min_stock.spike_cap', 0);
+        if ($multiplier <= 0 || count($monthly) === 0) {
+            return (float) array_sum($monthly);
+        }
+
+        $sorted = array_values($monthly);
+        sort($sorted);
+        $n = count($sorted);
+        $median = $n % 2 ? $sorted[intdiv($n, 2)] : ($sorted[$n / 2 - 1] + $sorted[$n / 2]) / 2;
+        $reference = $median > 0 ? $median : array_sum($monthly) / $n;
+        $cap = $multiplier * $reference;
+
+        return (float) array_sum(array_map(fn ($v) => min($v, $cap), $monthly));
+    }
+
+    /**
+     * Jumlah dokumen penerimaan (DO + POUT, movement toko + DO lama) per outlet di jendela: outlet_id => total.
+     * Pengganti poCounts() untuk basis receipts. DO lama tidak punya movement, jadi tidak mungkin terhitung dobel.
+     */
+    public function receiptEventCounts(Carbon $windowStart, Carbon $windowEnd, ?int $outletId = null): Collection
+    {
+        $counts = collect();
+
+        foreach ([DeliveryOrder::class, OutletPurchase::class] as $type) {
+            $this->receiptMovementsQuery($type, $outletId, null)
+                ->where('m.qty_in', '>', 0)
+                ->where('m.created_at', '>=', $windowStart)
+                ->where('m.created_at', '<=', $windowEnd)
+                ->groupBy('m.owner_id')
+                ->selectRaw('m.owner_id AS outlet_id, COUNT(DISTINCT m.reference_id) AS total')
+                ->get()
+                ->each(fn ($row) => $counts[$row->outlet_id] = ($counts[$row->outlet_id] ?? 0) + (int) $row->total);
+        }
+
+        $dateExpr = 'COALESCE(d.received_date, d.delivery_date, DATE(d.created_at))';
+        $this->legacyDoItemsQuery($outletId, null)
+            ->whereRaw("{$dateExpr} >= ?", [$windowStart->toDateString()])
+            ->whereRaw("{$dateExpr} <= ?", [$windowEnd->toDateString()])
+            ->groupBy('d.owner_id')
+            ->selectRaw('d.owner_id AS outlet_id, COUNT(DISTINCT d.id) AS total')
+            ->get()
+            ->each(fn ($row) => $counts[$row->outlet_id] = ($counts[$row->outlet_id] ?? 0) + (int) $row->total);
+
+        return $counts;
+    }
+
+    /**
+     * Baris barang masuk mentah di jendela (untuk diagnosa, bukan untuk rumus): satu baris per item dokumen.
+     * Sumber dan filter sama persis dengan receiptAggregates() (movement DO/POUT final + fallback DO lama).
+     *
+     * @param  array<int>  $productIds
+     * @return array<int, array{outlet_id: int, product_id: int, doc: string, date: string, qty: float, legacy: bool}>
+     */
+    public function receiptLines(Carbon $windowStart, Carbon $windowEnd, array $productIds): array
+    {
+        if ($productIds === []) {
+            return [];
+        }
+
+        $lines = [];
+        foreach ([DeliveryOrder::class => 'DO', OutletPurchase::class => 'POUT'] as $type => $label) {
+            $this->receiptMovementsQuery($type, null, $productIds)
+                ->where('m.created_at', '>=', $windowStart)
+                ->where('m.created_at', '<=', $windowEnd)
+                ->get(['m.owner_id', 'm.product_id', 'm.reference_id', 'm.created_at', 'm.qty_in'])
+                ->each(function ($r) use (&$lines, $label) {
+                    $lines[] = [
+                        'outlet_id' => (int) $r->owner_id, 'product_id' => (int) $r->product_id,
+                        'doc' => $label.'#'.$r->reference_id, 'date' => substr((string) $r->created_at, 0, 10),
+                        'qty' => (float) $r->qty_in, 'legacy' => false,
+                    ];
+                });
+        }
+
+        $dateExpr = 'COALESCE(d.received_date, d.delivery_date, DATE(d.created_at))';
+        $this->legacyDoItemsQuery(null, $productIds)
+            ->whereRaw("{$dateExpr} >= ?", [$windowStart->toDateString()])
+            ->whereRaw("{$dateExpr} <= ?", [$windowEnd->toDateString()])
+            ->get(['d.owner_id', 'i.product_id', 'd.id', 'd.code', 'i.qty_sent', DB::raw("{$dateExpr} AS rdate")])
+            ->each(function ($r) use (&$lines) {
+                $lines[] = [
+                    'outlet_id' => (int) $r->owner_id, 'product_id' => (int) $r->product_id,
+                    'doc' => (string) $r->code, 'date' => substr((string) $r->rdate, 0, 10),
+                    'qty' => (float) $r->qty_sent, 'legacy' => true,
+                ];
+            });
+
+        return $lines;
+    }
+
+    private function keepEarliest(Collection $bag, string $key, Carbon $date): void
+    {
+        if (! isset($bag[$key]) || $date->lt($bag[$key])) {
+            $bag[$key] = $date;
+        }
+    }
+
+    /**
+     * Movement penerimaan toko untuk satu jenis dokumen: type in, sisi toko (owner_id terisi, DO "send" yang
+     * menulis sisi gudang dikecualikan), dokumen final dan tidak terhapus.
+     */
+    private function receiptMovementsQuery(string $referenceType, ?int $outletId, ?array $productIds)
+    {
+        $query = DB::table('stock_movements as m')
+            ->where('m.type', 'in')
+            ->whereNotNull('m.owner_id')
+            ->whereNotNull('m.owner_stock_id')
+            ->where('m.reference_type', $referenceType)
+            ->when($outletId, fn ($q) => $q->where('m.owner_id', $outletId))
+            ->when($productIds !== null, fn ($q) => $q->whereIn('m.product_id', $productIds));
+
+        if ($referenceType === DeliveryOrder::class) {
+            return $query->join('delivery_orders as d', 'd.id', '=', 'm.reference_id')
+                ->whereNull('d.deleted_at')
+                ->whereIn('d.status', self::DO_FINAL);
+        }
+
+        return $query->join('outlet_purchases as p', 'p.id', '=', 'm.reference_id')
+            ->whereNull('p.deleted_at')
+            ->where('p.status', OutletPurchase::STATUS_RECEIVED);
+    }
+
+    /** Item DO final (qty_sent > 0) dari DO yang tidak punya movement toko sama sekali (jalur lama). */
+    private function legacyDoItemsQuery(?int $outletId, ?array $productIds)
+    {
+        return DB::table('delivery_order_items as i')
+            ->join('delivery_orders as d', 'd.id', '=', 'i.delivery_order_id')
+            ->whereNull('d.deleted_at')
+            ->whereNotNull('d.owner_id')
+            ->whereIn('d.status', self::DO_FINAL)
+            ->where('i.qty_sent', '>', 0)
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))->from('stock_movements as lm')
+                    ->whereColumn('lm.reference_id', 'd.id')
+                    ->where('lm.reference_type', DeliveryOrder::class)
+                    ->where('lm.type', 'in')
+                    ->whereNotNull('lm.owner_id');
+            })
+            ->when($outletId, fn ($q) => $q->where('d.owner_id', $outletId))
+            ->when($productIds !== null, fn ($q) => $q->whereIn('i.product_id', $productIds));
+    }
+
     /** Jumlah PO outlet (OutletPurchase pending/received, tanpa draft) di jendela: outlet_id => total. */
     public function poCounts(Carbon $windowStart, Carbon $windowEnd, ?int $outletId = null): Collection
     {
@@ -163,7 +438,7 @@ class MinimumStockCalculator
      * @return array<int, array{
      *     source: string, min_dasar: int, min_final: int, adjustment_pct: float,
      *     average_sold: float, manual_min: int, first_sale: ?Carbon
-     * }>  key = product_id; source: "auto" (3 bulan) | "manual" (belum 3 bulan)
+     * }>  key = product_id; source: "auto" (3 bulan) | "insufficient" (belum cukup data, basis receipts) | "manual" (belum 3 bulan, hanya basis sales)
      */
     public function forWarehouse(?array $productIds = null, ?Carbon $asOf = null): array
     {
@@ -174,8 +449,8 @@ class MinimumStockCalculator
             ->when($productIds !== null, fn ($query) => $query->whereIn('id', $productIds))
             ->pluck('min_stock', 'id');
 
-        $aggregate = $this->salesAggregates($windowStart, $windowEnd, null, $productIds);
-        $poCounts = $this->poCounts($windowStart, $windowEnd);
+        $aggregate = $this->basisAggregates($windowStart, $windowEnd, null, $productIds);
+        $poCounts = $this->basisEventCounts($windowStart, $windowEnd);
 
         // Jumlahkan min tiap outlet per produk (rumus outlet sama dengan laporan lama).
         $autoMin = [];
@@ -214,11 +489,15 @@ class MinimumStockCalculator
         foreach ($manual as $productId => $manualMin) {
             $manualMin = (int) ($manualMin ?? 0);
             $isAuto = isset($eligible[$productId]);
-            $base = $isAuto ? (int) ($autoMin[$productId] ?? 0) : $manualMin;
+            // Basis receipts: products.min_stock (min manual) TIDAK dipakai. Produk belum punya data 3 bulan = min 0.
+            // Basis sales (rollback): perilaku lama, memakai min manual.
+            $useManual = self::activeBasis() === self::BASIS_SALES;
+            $base = $isAuto ? (int) ($autoMin[$productId] ?? 0) : ($useManual ? $manualMin : 0);
             $pct = (float) ($adjustments[$productId] ?? 0);
 
             $result[(int) $productId] = [
-                'source' => $isAuto ? 'auto' : 'manual',
+                'source' => $isAuto ? 'auto' : ($useManual ? 'manual' : 'insufficient'),
+                'basis' => self::activeBasis(),
                 'min_dasar' => $base,
                 'min_final' => $pct > 0 ? (int) ceil($base * (1 + $pct / 100)) : $base,
                 'adjustment_pct' => $pct,
@@ -257,8 +536,8 @@ class MinimumStockCalculator
         $asOf = $asOf ? $asOf->copy() : now();
         [$windowStart, $windowEnd] = $this->window($asOf);
 
-        $aggregate = $this->salesAggregates($windowStart, $windowEnd, $outletId, $productIds);
-        $poCount = (int) ($this->poCounts($windowStart, $windowEnd, $outletId)[$outletId] ?? 0);
+        $aggregate = $this->basisAggregates($windowStart, $windowEnd, $outletId, $productIds);
+        $poCount = (int) ($this->basisEventCounts($windowStart, $windowEnd, $outletId)[$outletId] ?? 0);
 
         $adjustments = ProductMinimumAdjustment::query()
             ->activeOn($asOf->toDateString())
@@ -282,6 +561,7 @@ class MinimumStockCalculator
 
             $result[$productId] = [
                 'source' => $eligible ? 'auto' : 'insufficient',
+                'basis' => self::activeBasis(),
                 'min_dasar' => $base,
                 'min_final' => $pct > 0 ? (int) ceil($base * (1 + $pct / 100)) : $base,
                 'adjustment_pct' => $pct,

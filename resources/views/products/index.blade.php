@@ -129,7 +129,7 @@
                                             $pembelianQty = (int) ($value->approved_stock_pembelians_qty ?? 0);
                                             $minInfo = $minimums[$value->id] ?? null;
                                             $minFinal = (int) ($minInfo['min_final'] ?? $value->min_stock ?? 0);
-                                            $minSource = $minInfo['source'] ?? 'manual';
+                                            $minSource = $minInfo['source'] ?? 'insufficient';
                                             $minAdj = (float) ($minInfo['adjustment_pct'] ?? 0);
                                         @endphp
 
@@ -147,7 +147,7 @@
                                         </td>
                                         <td>
                                             {{ $minFinal }}
-                                            <span class="label label-{{ $minSource === 'auto' ? 'primary' : 'default' }}" title="{{ $minSource === 'auto' ? 'Hasil hitung penjualan 3 bulan' : 'Default manual (belum 3 bulan data penjualan)' }}">{{ $minSource }}</span>
+                                            <span class="label label-{{ $minSource === 'auto' ? 'primary' : 'default' }}" title="{{ $minSource === 'auto' ? 'Hasil hitung barang masuk toko 3 bulan' : 'Belum cukup data barang masuk 3 bulan: min 0 (min manual tidak dipakai)' }}">{{ $minSource === 'auto' ? 'auto' : 'belum cukup data' }}</span>
                                             @if ($minAdj > 0)
                                                 <span class="label label-warning" title="Adjustment aktif">+adj {{ rtrim(rtrim(number_format($minAdj, 2, '.', ''), '0'), '.') }}%</span>
                                             @endif

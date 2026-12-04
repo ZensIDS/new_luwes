@@ -33,9 +33,9 @@ class VerifyOutletMinStock extends Command
     {
         $asOf = $this->option('as-of') ? Carbon::parse($this->option('as-of'))->endOfDay() : now();
         [$windowStart, $windowEnd] = $calculator->window($asOf);
-        $this->info('Jendela: '.$windowStart->toDateString().' s/d '.$windowEnd->toDateString());
+        $this->info('Jendela: '.$windowStart->toDateString().' s/d '.$windowEnd->toDateString().' | basis: '.MinimumStockCalculator::activeBasis());
 
-        $aggregate = $calculator->salesAggregates($windowStart, $windowEnd);
+        $aggregate = $calculator->basisAggregates($windowStart, $windowEnd);
         $warehouse = $calculator->forWarehouse(null, $asOf);
 
         // outlet_id => [product_id, ...] untuk semua pasangan yang punya penjualan sampai akhir jendela.
@@ -78,7 +78,7 @@ class VerifyOutletMinStock extends Command
             }
         }
 
-        $this->line('Outlet dengan data penjualan: '.count($pairs).' dari '.Outlet::count());
+        $this->line('Outlet dengan data (basis aktif): '.count($pairs).' dari '.Outlet::count());
         $this->line("Sama dengan gudang            : {$same}");
         $this->line('Beda, wajar (ada outlet belum eligible): '.count($expectedDiff));
         $this->line('Beda, TIDAK wajar (harus 0)   : '.count($unexpected));
