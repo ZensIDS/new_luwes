@@ -13,7 +13,7 @@ class OutletPenjualanSheet extends BaseLaporanTokoExport
 
     protected function makeMeta(): ReportMeta
     {
-        return ReportMeta::fromRequest($this->request, 'LAPORAN PENJUALAN OUTLET', 'Penjualan-Toko', ['outlet', 'kasir']);
+        return ReportMeta::fromRequest($this->request, 'LAPORAN PENJUALAN OUTLET', 'Penjualan-Toko', ['outlet', 'kasir', 'kategori']);
     }
 
     protected function sheetName(): string

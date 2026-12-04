@@ -2,6 +2,7 @@
 
 namespace App\Exports\LaporanToko;
 
+use App\Models\Category;
 use App\Models\Outlet;
 use App\Models\Promotion;
 use App\Services\OutletLaporanService;
@@ -36,7 +37,7 @@ final class ReportMeta
     /**
      * @param string   $title     Judul di sheet, mis. "LAPORAN PENJUALAN OUTLET".
      * @param string   $fileLabel Bagian nama file, mis. "Penjualan-Toko".
-     * @param string[] $show      Filter yang ditampilkan: 'outlet', 'kasir', 'rafaksi', 'lokasi', 'brand'.
+     * @param string[] $show      Filter yang ditampilkan: 'outlet', 'kasir', 'rafaksi', 'lokasi', 'brand', 'kategori'.
      * @param ?array   $range     [Carbon awal, Carbon akhir] untuk menimpa periode dari request (mis. periode rafaksi terpilih).
      * @param ?Carbon  $snapshot  Isi untuk laporan posisi (stok) per satu tanggal: info "Per Tanggal" menggantikan "Periode".
      */
@@ -59,6 +60,9 @@ final class ReportMeta
         }
         if (in_array('brand', $show, true)) {
             $info['Brand'] = \App\Services\OutletLaporanService::brandFromRequest($request) ?? 'Semua Brand';
+        }
+        if (in_array('kategori', $show, true)) {
+            $info['Kategori'] = self::categoryLabel($request);
         }
 
         return new self(
@@ -185,6 +189,22 @@ final class ReportMeta
         return $request->filled('kasir_id')
             ? (User::find((int) $request->input('kasir_id'))?->name ?? '-')
             : 'Semua Kasir';
+    }
+
+    /** Kosong = "Semua Kategori"; sampai 5 kategori ditulis namanya, lebih dari itu cukup jumlahnya. */
+    private static function categoryLabel(Request $request): string
+    {
+        $ids = OutletLaporanService::categoryIdsFromRequest($request);
+        if ($ids === []) {
+            return 'Semua Kategori';
+        }
+
+        $names = Category::whereIn('id', $ids)->orderBy('name')->pluck('name')->all();
+        if ($names === []) {
+            return '-';
+        }
+
+        return count($names) > 5 ? count($names).' kategori terpilih' : implode(', ', $names);
     }
 
     private static function promotionLabel(Request $request): string

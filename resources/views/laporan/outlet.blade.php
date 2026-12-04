@@ -7,14 +7,14 @@
     $groups = [
         'Penjualan' => [
             ['id'=>'outlet_penjualan', 'title'=>'Penjualan Outlet', 'icon'=>'fa-shopping-cart', 'color'=>'green', 'xls'=>'laporan.outlet.penjualan',
-             'date'=>true, 'outlet'=>true, 'cashier'=>true, 'rafaksi'=>false,
-             'desc'=>'Penjualan per kasir lengkap dengan rekap metode pembayaran, bon, dan setoran akhir.'],
+             'date'=>true, 'outlet'=>true, 'cashier'=>true, 'rafaksi'=>false, 'category'=>true,
+             'desc'=>'Penjualan per kasir lengkap dengan rekap metode pembayaran, bon, dan setoran akhir. Bisa difilter per kategori produk (satu atau beberapa).'],
             ['id'=>'outlet_sell_out_brand', 'title'=>'Sell Out Brand', 'icon'=>'fa-line-chart', 'color'=>'purple', 'xls'=>'laporan.outlet.sell-out-brand',
              'date'=>true, 'outlet'=>true, 'brand'=>true, 'brand_required'=>true, 'cashier'=>true, 'cashier_role'=>'kasir', 'rafaksi'=>false,
              'desc'=>'Berapa banyak satu brand terjual: rekap harian per invoice, rekap per hari, dan rekap per produk. Brand = nama depan barang. Retur tidak dihitung, barang pengganti dihitung.'],
             ['id'=>'outlet_kassa', 'title'=>'Penjualan Kassa Harian', 'icon'=>'fa-calculator', 'color'=>'blue', 'xls'=>'laporan.outlet.kassa',
-             'date'=>false, 'single_date'=>true, 'outlet'=>true, 'cashier'=>false, 'rafaksi'=>false,
-             'desc'=>'Per kassa pada satu tanggal: nama kasir, saldo awal, penjualan tunai dan per metode bayar, bon, setoran, dan setoran total.'],
+             'date'=>false, 'single_date'=>true, 'outlet'=>true, 'cashier'=>false, 'rafaksi'=>false, 'category'=>true,
+             'desc'=>'Per kassa pada satu tanggal: nama kasir, saldo awal, penjualan tunai dan per metode bayar, bon, setoran, dan setoran total. Bisa difilter per kategori produk (satu atau beberapa).'],
             ['id'=>'outlet_rafaksi', 'title'=>'Rafaksi Outlet', 'icon'=>'fa-tags', 'color'=>'amber', 'xls'=>'laporan.outlet.rafaksi',
              'date'=>true, 'outlet'=>true, 'cashier'=>false, 'rafaksi'=>true,
              'desc'=>'Penjualan produk pada periode rafaksi beserta diskon per unit dan total diskon.'],

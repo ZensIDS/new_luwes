@@ -83,6 +83,7 @@ class LaporanController extends Controller
                 ->orderBy('name')->get(),
             'outlets' => OutletAccess::outlets(),
             'rafaksis' => \App\Models\Promotion::query()->orderByDesc('start_at')->orderBy('name')->get(),
+            'categories' => \App\Models\Category::query()->orderBy('name')->get(['id', 'name']),
         ]);
     }
 
