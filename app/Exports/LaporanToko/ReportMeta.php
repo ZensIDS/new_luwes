@@ -79,6 +79,13 @@ final class ReportMeta
     }
 
     /** Nama file tanpa membuat objek lengkap, dipakai controller. */
+    /** Salinan meta dengan baris info tambahan (mis. keterangan "Belum dikurangi voucher"). */
+    public function withInfo(array $extra): self
+    {
+        return new self($this->title, $this->fileLabel, $this->start, $this->end, $this->info + $extra,
+            $this->settings, $this->printedBy, $this->printedAt, $this->snapshot);
+    }
+
     public static function fileNameFor(Request $request, string $fileLabel, ?Carbon $snapshot = null, ?array $range = null): string
     {
         [$start, $end] = $range ?? self::dateRange($request);

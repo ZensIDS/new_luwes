@@ -25,14 +25,24 @@
 <table>
     <thead><tr><th colspan="2">REKAP PENJUALAN</th></tr></thead>
     <tbody>
-        <tr><td>Total Penjualan</td><td>{{ $summary['total_penjualan'] }}</td></tr>
+        @if (($summary['total_charge'] ?? null) !== null)
+            <tr><td>Total Sebelum Charge</td><td>{{ $summary['total_penjualan'] }}</td></tr>
+            <tr><td>Total Charge</td><td>{{ $summary['total_charge'] }}</td></tr>
+            <tr><td>Total + Charge</td><td>{{ $summary['total_plus_charge'] }}</td></tr>
+        @else
+            <tr><td>Total Penjualan</td><td>{{ $summary['total_penjualan'] }}</td></tr>
+        @endif
         @foreach ($paymentMethods as $method => $amount)
             <tr><td>{{ $method }}</td><td>{{ $amount }}</td></tr>
         @endforeach
         @if (empty($summary['category_filtered']))
             <tr><td>Bon</td><td>{{ $summary['bon'] }}</td></tr>
         @endif
-        <tr><td>Total Voucher</td><td>{{ $summary['total_voucher'] }}</td></tr>
+        @if (($summary['total_voucher'] ?? null) !== null)
+            <tr><td>Total Voucher</td><td>{{ $summary['total_voucher'] }}</td></tr>
+        @else
+            <tr><td colspan="2">Belum dikurangi voucher/cashback dan charge</td></tr>
+        @endif
         @if (empty($summary['category_filtered']))
             <tr><td>Setoran Akhir</td><td>{{ $summary['setoran_akhir'] }}</td></tr>
         @endif

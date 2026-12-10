@@ -10,10 +10,11 @@ const percentLabel = (value) => String(Number(value || 0)).replace(".", ",");
  * Pop up pembayaran (Ctrl+Enter / Cmd+Enter).
  * - Metode: klik, Alt+1..9 (Option+1..9 di Mac) untuk langsung memilih, F7 / Shift+F7 untuk bergeser.
  * - Metode "nominal fix": uang diterima terisi otomatis (total + biaya), tinggal Enter.
- * - Metode dengan biaya tambahan (%): biaya dihitung dari total belanja dan ditampilkan.
+ * - Metode dengan biaya tambahan (%): biaya dihitung dari belanja + kresek SEBELUM voucher/cashback (feeBase),
+ *   lalu voucher/cashback memotong total setelah biaya. Total bayar = grandTotal + biaya.
  * - Enter = proses transaksi lalu cetak nota. Esc = tutup.
  */
-const PaymentModal = ({ open, grandTotal, paymentMethods, initialMethodId, initialReference, initialPaid, onConfirm, onClose }) => {
+const PaymentModal = ({ open, grandTotal, feeBase, paymentMethods, initialMethodId, initialReference, initialPaid, onConfirm, onClose }) => {
     const [methodId, setMethodId] = useState("");
     const [reference, setReference] = useState("");
     const [paid, setPaid] = useState("");
@@ -47,7 +48,8 @@ const PaymentModal = ({ open, grandTotal, paymentMethods, initialMethodId, initi
     // Hitung dengan bilangan bulat (persen x 10.000) agar tidak kena error floating point
     // (42500 * 0.7 / 100 = 297.49999 -> terbulat 297, padahal server menghitung 298).
     const feeScaled = Math.round(feePercent * 10000);
-    const fee = feePercent > 0 ? Math.round((grandTotal * feeScaled) / 1000000) : 0;
+    const fee = feePercent > 0 ? Math.round((feeBase * feeScaled) / 1000000) : 0;
+    const deduction = Math.max(0, feeBase - grandTotal); // voucher + cashback
     const amountDue = grandTotal + fee;
     const fixed = Boolean(method.id) && Boolean(method.is_fixed_amount);
 
@@ -151,7 +153,8 @@ const PaymentModal = ({ open, grandTotal, paymentMethods, initialMethodId, initi
                         <div style={{ fontSize: 32, fontWeight: 700 }}>{formatRupiah(amountDue)}</div>
                         {fee > 0 && (
                             <div className="text-muted" style={{ fontSize: 12 }}>
-                                Belanja {formatRupiah(grandTotal)} + biaya {method.name} {percentLabel(feePercent)}% {formatRupiah(fee)}
+                                Belanja {formatRupiah(feeBase)} + biaya {method.name} {percentLabel(feePercent)}% {formatRupiah(fee)}
+                                {deduction > 0 && <> − voucher {formatRupiah(deduction)}</>}
                             </div>
                         )}
                     </div>

@@ -161,9 +161,16 @@ class OutletLaporanService
         $transactions = collect();
         $returnedByItem = $this->returnedQuantities($end, $outletId);
         $totalVoucher = 0.0;
+        // Tahap D4: charge milik satu nota (payment_fee_amount). Hanya dihitung tanpa filter kategori/brand,
+        // karena charge tidak bisa dipecah per barang (lihat juga Tahap E3).
+        $withCharge = $categoryIds === [] && $brand === null;
+        // Tahap E1/E4: saat difilter kategori atau Sell Out per Brand, voucher/cashback tidak dipotong
+        // dan tidak masuk Rafaksi (nilai sebelum voucher). Tanpa filter: tetap seperti biasa (E6).
+        $withVoucher = $withCharge;
+        $totalCharge = 0.0;
 
         foreach ($sales as $sale) {
-            $voucherByItem = $this->voucherAllocation($sale);
+            $voucherByItem = $withVoucher ? $this->voucherAllocation($sale) : [];
             $saleTotal = 0.0;
             $rowsBefore = $rows->count();
             foreach ($sale->items as $item) {
@@ -209,6 +216,8 @@ class OutletLaporanService
                 continue; // semua barang di nota ini sudah diretur (tanpa pengganti): nota tidak dihitung
             }
 
+            $charge = $withCharge ? (float) ($sale->payment_fee_amount ?? 0) : 0.0;
+            $totalCharge += $charge;
             $transactions->push([
                 'date' => $sale->created_at,
                 'invoice' => $sale->code,
@@ -216,6 +225,7 @@ class OutletLaporanService
                 'cashier' => $this->cashierName($sale),
                 'payment_method' => $this->paymentMethod($sale),
                 'total' => max(0, $saleTotal),
+                'charge' => $charge,
             ]);
         }
 
@@ -288,7 +298,11 @@ class OutletLaporanService
             'summary' => [
                 'total_penjualan' => (float) $transactions->sum('total'),
                 'bon' => $bon,
-                'total_voucher' => $totalVoucher,
+                'total_voucher' => $withVoucher ? $totalVoucher : null,
+                'before_voucher' => ! $withVoucher,
+                // Tahap D4: Total sebelum charge -> Total charge -> Total + charge.
+                'total_charge' => $withCharge ? $totalCharge : null,
+                'total_plus_charge' => $withCharge ? (float) $transactions->sum('total') + $totalCharge : null,
                 'setoran_akhir' => $setoranAkhir,
                 'jumlah_transaksi' => $transactions->count(),
                 'category_filtered' => $categoryFiltered,
@@ -299,7 +313,7 @@ class OutletLaporanService
 
     /**
      * Penjualan per sesi kassa per metode bayar, hanya barang pada kategori terpilih (untuk Laporan Kassa Harian).
-     * Nota paid, nilai = harga x qty dikurangi alokasi voucher/cashback (sama dengan Penjualan Outlet).
+     * Nota paid, nilai = harga x qty SEBELUM voucher/cashback (Tahap E2, sama dengan Penjualan Outlet difilter).
      * Retur dihitung di sesi tempat retur dicatat: selisih (barang pengganti - barang retur) pada kategori itu;
      * negatif mengurangi Tunai (uang kembali), positif menambah metode bayar retur (default Tunai).
      *
@@ -318,18 +332,18 @@ class OutletLaporanService
             ->whereIn('cashier_session_id', $sessionIds)
             ->where('status', 'paid')
             ->whereHas('items.product', fn ($p) => $p->whereIn('category_id', $categoryIds))
-            ->with(['items.product', 'vouchers.products'])
+            ->with(['items.product'])
             ->get();
 
         foreach ($sales as $sale) {
-            $voucherByItem = $this->voucherAllocation($sale);
+            // Tahap E2: difilter kategori = nilai sebelum voucher/cashback.
             $method = trim((string) $sale->payment_method_name) ?: 'Tunai';
             $total = 0.0;
             foreach ($sale->items as $item) {
                 if (! $this->inCategories($item->product, $categoryIds)) {
                     continue;
                 }
-                $total += (float) $item->price * (float) $item->qty - (float) ($voucherByItem[$item->id] ?? 0);
+                $total += (float) $item->price * (float) $item->qty;
             }
             $sid = (int) $sale->cashier_session_id;
             $result[$sid][$method] = ($result[$sid][$method] ?? 0.0) + max(0.0, $total);

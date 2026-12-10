@@ -17,7 +17,9 @@ class OutletSellOutBrandHarianSheet extends BaseLaporanTokoExport
 
     protected function makeMeta(): ReportMeta
     {
-        return ReportMeta::fromRequest($this->request, 'SELL OUT BRAND - REKAP HARIAN', 'Sell-Out-Brand', ['outlet', 'kasir', 'brand']);
+        // Tahap E4/E5: Sell Out per Brand selalu sebelum voucher/cashback.
+        return ReportMeta::fromRequest($this->request, 'SELL OUT BRAND - REKAP HARIAN', 'Sell-Out-Brand', ['outlet', 'kasir', 'brand'])
+            ->withInfo(['Keterangan' => 'Belum dikurangi voucher/cashback dan charge']);
     }
 
     protected function sheetName(): string

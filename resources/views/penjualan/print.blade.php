@@ -120,12 +120,10 @@
         }
         $summaryRaw = [['Jumlah item', (string) $itemCount, 0], ['Subtotal', $fmtRaw($subtotalGross), 0]];
         if ($discountTotal > 0) { $summaryRaw[] = ['Diskon', '-' . $fmtRaw($discountTotal), 0]; }
+        // Urutan: belanja, biaya metode bayar, lalu voucher memotong total setelah biaya.
+        if ($feeAmount > 0) { $summaryRaw[] = [trim($feeLabel), $fmtRaw($feeAmount), 0]; }
         if ($voucherTotal > 0) { $summaryRaw[] = ['Voucher', '-' . $fmtRaw($voucherTotal), 0]; }
-        $summaryRaw[] = ['TOTAL', 'Rp ' . $fmtRaw($grandTotal), 1];
-        if ($feeAmount > 0) {
-            $summaryRaw[] = [trim($feeLabel), $fmtRaw($feeAmount), 0];
-            $summaryRaw[] = ['TOTAL BAYAR', 'Rp ' . $fmtRaw($grandTotal + $feeAmount), 1];
-        }
+        $summaryRaw[] = [$feeAmount > 0 ? 'TOTAL BAYAR' : 'TOTAL', 'Rp ' . $fmtRaw($grandTotal + $feeAmount), 1];
         $payRaw = [
             [(string) ($penjualan->paymentMethod?->name ?? $penjualan->payment_method_name ?? 'Tunai'), $fmtRaw($paidAmount), 0],
             ['Kembali', $fmtRaw($changeAmount), 1],
@@ -306,12 +304,9 @@
         <span class="lbl small">Jumlah item</span><span class="num small">{{ $itemCount }}</span>
         <span class="lbl">Subtotal</span><span class="num">{{ number_format($subtotalGross, 0, ',', '.') }}</span>
         @if ($discountTotal > 0)<span class="lbl">Diskon</span><span class="num">-{{ number_format($discountTotal, 0, ',', '.') }}</span>@endif
+        @if ($feeAmount > 0)<span class="lbl small">{{ trim($feeLabel) }}</span><span class="num small">{{ number_format($feeAmount, 0, ',', '.') }}</span>@endif
         @if ($voucherTotal > 0)<span class="lbl">Voucher</span><span class="num">-{{ number_format($voucherTotal, 0, ',', '.') }}</span>@endif
-        <span class="lbl grand">TOTAL</span><span class="num grand">Rp {{ number_format($grandTotal, 0, ',', '.') }}</span>
-        @if ($feeAmount > 0)
-            <span class="lbl small">{{ trim($feeLabel) }}</span><span class="num small">{{ number_format($feeAmount, 0, ',', '.') }}</span>
-            <span class="lbl grand">TOTAL BAYAR</span><span class="num grand">Rp {{ number_format($grandTotal + $feeAmount, 0, ',', '.') }}</span>
-        @endif
+        <span class="lbl grand">{{ $feeAmount > 0 ? 'TOTAL BAYAR' : 'TOTAL' }}</span><span class="num grand">Rp {{ number_format($grandTotal + $feeAmount, 0, ',', '.') }}</span>
     </div>
 
     <div class="rule-dash"></div>

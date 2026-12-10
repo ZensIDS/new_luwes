@@ -12,7 +12,9 @@ class OutletPenjualanRekapSheet extends BaseLaporanTokoExport
 
     protected function makeMeta(): ReportMeta
     {
-        return ReportMeta::fromRequest($this->request, 'REKAP PENJUALAN OUTLET', 'Penjualan-Toko', ['outlet', 'kasir', 'kategori']);
+        $meta = ReportMeta::fromRequest($this->request, 'REKAP PENJUALAN OUTLET', 'Penjualan-Toko', ['outlet', 'kasir', 'kategori']);
+
+        return empty($this->data['summary']['before_voucher']) ? $meta : $meta->withInfo(['Keterangan' => 'Belum dikurangi voucher/cashback dan charge']);
     }
 
     protected function sheetName(): string
@@ -41,9 +43,15 @@ class OutletPenjualanRekapSheet extends BaseLaporanTokoExport
             $r = $w->row([$method, (float) $amount]);
             $first ??= $r;
         }
-        $w->totalRow('Total Penjualan', $first === null ? [] : [2 => 'sum'], [
+        $hasCharge = ($summary['total_charge'] ?? null) !== null;
+        $w->totalRow($hasCharge ? 'Total Sebelum Charge' : 'Total Penjualan', $first === null ? [] : [2 => 'sum'], [
             'from' => $first ?? 0, 'to' => $first === null ? -1 : $w->currentRow() - 1, 'sub' => true,
         ]);
+        // Tahap D4: charge per nota dipisah dari pendapatan (tidak tampil saat difilter kategori).
+        if ($hasCharge) {
+            $w->row(['Total Charge', (float) $summary['total_charge']]);
+            $w->totalRow('Total + Charge', [2 => (float) $summary['total_plus_charge']], ['sub' => true]);
+        }
 
         // Bon dan Setoran Akhir adalah angka kas per kasir, bukan per produk: disembunyikan saat filter kategori aktif.
         $categoryFiltered = (bool) ($summary['category_filtered'] ?? false);
@@ -52,7 +60,9 @@ class OutletPenjualanRekapSheet extends BaseLaporanTokoExport
         if (! $categoryFiltered) {
             $w->row(['Bon', (float) ($summary['bon'] ?? 0)]);
         }
-        $w->row(['Total Voucher', (float) ($summary['total_voucher'] ?? 0)]);
+        if (($summary['total_voucher'] ?? null) !== null) {
+            $w->row(['Total Voucher', (float) $summary['total_voucher']]);
+        }
         if (! $categoryFiltered) {
             $w->row(['Setoran Akhir', (float) ($summary['setoran_akhir'] ?? 0)]);
         }

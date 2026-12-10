@@ -1268,7 +1268,7 @@ class PembelianController extends Controller
                 }
 
                 $product = Product::lockForUpdate()->findOrFail($stock->product_id);
-                $qty     = (int) $stock->qty;
+                $qty     = (float) $stock->qty;
                 $sku     = (string) $stock->sku;
                 $price   = (float) $stock->harga_beli;
 
@@ -1297,7 +1297,7 @@ class PembelianController extends Controller
                         $pending->restore();
                         $pending->qty = $qty;
                     } else {
-                        $pending->qty = (int) $pending->qty + $qty;
+                        $pending->qty = (float) $pending->qty + $qty;
                     }
                     $pending->harga_beli = $price;
                     $pending->subtotal   = $pending->qty * $price;
@@ -1318,7 +1318,7 @@ class PembelianController extends Controller
                 $stock->forceDelete();
 
                 // --- qty_diterima item PO = sisa batch yang masih diterima ---
-                $stillReceived = (int) Stock::where('pembelian_id', $pembelian->id)
+                $stillReceived = (float) Stock::where('pembelian_id', $pembelian->id)
                     ->where('product_id', $product->id)
                     ->sum('qty');
                 $pembelian->pembelianProducts()
@@ -1342,6 +1342,7 @@ class PembelianController extends Controller
                 'success' => true,
                 'message' => "Penerimaan SKU {$info['sku']} ({$info['qty']} pcs) dibatalkan. Stok dan movement dikembalikan.",
                 'reopened' => $info['reopened'],
+                'qty' => $info['qty'],
             ]);
         } catch (\RuntimeException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], in_array($e->getCode(), [404, 422], true) ? $e->getCode() : 422);

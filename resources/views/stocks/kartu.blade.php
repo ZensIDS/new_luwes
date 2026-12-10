@@ -62,29 +62,31 @@
                                     <tr>
                                         <th>No</th>
                                         <th>Tanggal</th>
-                                        <th>SKU</th>
                                         <th>Stok Awal</th>
                                         <th>Masuk</th>
                                         <th>Keluar</th>
                                         <th>Stok Akhir</th>
-                                        <th>Harga Satuan (Rp)</th>
-                                        <th>Nilai Persediaan</th>
                                         <th>Keterangan</th>
                                     </tr>
                                 </thead>
                                 <tbody id="tableBody">
                                     <tr>
-                                        <td colspan="10" class="text-center">Pilih Produk untuk menampilkan data</td>
+                                        <td colspan="7" class="text-center">Pilih Produk untuk menampilkan data</td>
                                     </tr>
                                 </tbody>
                                 <tfoot>
                                     <tr id="rowTotalStokProduk" style="display:none;">
-                                        <th colspan="8" class="text-right">TOTAL STOK GUDANG (SEMUA SKU)</th>
+                                        <th colspan="5" class="text-right">STOK FISIK GUDANG</th>
                                         <th id="totalStokProduk">0</th>
                                         <th></th>
                                     </tr>
+                                    <tr id="rowSaldoKartu" style="display:none;">
+                                        <th colspan="5" class="text-right">SALDO KARTU / SELISIH</th>
+                                        <th id="totalSaldoKartu">0</th>
+                                        <th id="totalSelisih"></th>
+                                    </tr>
                                     <tr>
-                                        <th colspan="8" class="text-right">TOTAL NILAI PERSEDIAAN</th>
+                                        <th colspan="5" class="text-right">TOTAL NILAI PERSEDIAAN (Rp)</th>
                                         <th id="totalPersediaan">0</th>
                                         <th></th>
                                     </tr>
@@ -92,29 +94,6 @@
                             </table>
                         </div>
 
-                        <!-- Rincian stok per SKU untuk produk yang sama -->
-                        <div id="productStockBreakdown" style="display:none;" class="mt-3">
-                            <h5>Rincian Stok per SKU (Produk: <span id="breakdownProductName">-</span>)</h5>
-                            <table class="table table-sm table-bordered" style="width: 90%">
-                                <thead>
-                                    <tr>
-                                        <th>SKU</th>
-                                        <th>Supplier</th>
-                                        <th class="text-right">Stok Fisik</th>
-                                        <th class="text-right">Reserved</th>
-                                        <th class="text-right">Saldo Kartu</th>
-                                        <th class="text-right">Selisih</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="breakdownBody"></tbody>
-                                <tfoot id="breakdownFoot"></tfoot>
-                            </table>
-                            <p class="text-muted" style="font-size:12px; width:90%;">
-                                <b>Stok Fisik</b> = stok gudang yang sama dengan menu Stok &amp; Produk (reserved sudah termasuk di dalamnya).
-                                <b>Saldo Kartu</b> = total Masuk &minus; Keluar yang tercatat di log pergerakan.
-                                <b>Selisih</b> &ne; 0 berarti ada perubahan stok yang tidak tercatat (atau tercatat terlambat) di kartu.
-                            </p>
-                        </div>
                     </div>
                 </div>
             </div>
@@ -233,7 +212,7 @@
 
                 if (!transactions || transactions.length === 0) {
                     tbody.append(
-                        '<tr><td colspan="10" class="text-center">Tidak ada transaksi untuk produk ini</td></tr>');
+                        '<tr><td colspan="7" class="text-center">Tidak ada transaksi untuk produk ini</td></tr>');
                     return;
                 }
 
@@ -248,13 +227,10 @@
                         <tr>
                             <td>${index + 1}</td>
                             <td>${item.tanggal}</td>
-                            <td><span class="label label-default">${item.sku}</span></td>
                             <td class="text-right">${fmtQty(item.stok_awal)}</td>
                             <td class="text-right">${fmtQty(item.masuk)}</td>
                             <td class="text-right">${fmtQty(item.keluar)}</td>
                             <td class="text-right"><strong>${fmtQty(item.stok_akhir)}</strong></td>
-                            <td class="text-right">${formatRupiah(item.harga)}</td>
-                            <td class="text-right"><strong>${formatRupiah(item.nilai)}</strong></td>
                             <td><small>${item.keterangan}</small></td>
                         </tr>
                     `);
@@ -264,7 +240,7 @@
             function renderProductStockSummary(summary, product, meta) {
                 if (!summary) {
                     $('#rowTotalStokProduk').hide();
-                    $('#productStockBreakdown').hide();
+                    $('#rowSaldoKartu').hide();
                     return;
                 }
 
@@ -275,46 +251,12 @@
                 // Nilai persediaan = SUM(stok fisik x harga beli) semua SKU
                 $('#totalPersediaan').text(formatRupiah(summary.total_nilai || 0));
 
-                $('#breakdownProductName').text(product.name);
-                const $body = $('#breakdownBody');
-                const $foot = $('#breakdownFoot');
-                $body.empty();
-                $foot.empty();
-
-                function selisihCell(val) {
-                    const cls = val === 0 ? '' : 'text-danger';
-                    const sign = val > 0 ? '+' : '';
-                    return '<td class="text-right ' + cls + '"><strong>' + sign + val + '</strong></td>';
-                }
-
-                if (!summary.breakdown || summary.breakdown.length === 0) {
-                    $body.append('<tr><td colspan="6" class="text-center">Tidak ada data SKU</td></tr>');
-                } else {
-                    summary.breakdown.forEach(function (item) {
-                        $body.append(`
-                            <tr>
-                                <td>${item.sku}</td>
-                                <td>${item.supplier}</td>
-                                <td class="text-right">${fmtQtyStandalone(item.qty, meta)}</td>
-                                <td class="text-right">${fmtQtyStandalone(item.qty_reserved, meta)}</td>
-                                <td class="text-right">${fmtQtyStandalone(item.saldo_kartu, meta)}</td>
-                                ${selisihCell(item.selisih)}
-                            </tr>
-                        `);
-                    });
-
-                    $foot.append(`
-                        <tr>
-                            <th colspan="2" class="text-right">TOTAL</th>
-                            <th class="text-right">${fmtQtyStandalone(summary.total_qty, meta)}</th>
-                            <th class="text-right">${fmtQtyStandalone(summary.total_reserved, meta)}</th>
-                            <th class="text-right">${fmtQtyStandalone(summary.total_saldo_kartu, meta)}</th>
-                            ${selisihCell(summary.total_selisih)}
-                        </tr>
-                    `);
-                }
-
-                $('#productStockBreakdown').show();
+                // Tahap F7: saldo kartu vs stok fisik sebagai satu angka selisih.
+                const selisih = Number(summary.total_selisih || 0);
+                $('#totalSaldoKartu').html(fmtQtyStandalone(summary.total_saldo_kartu, meta));
+                $('#totalSelisih').html(selisih === 0 ? 'Selisih: 0'
+                    : '<span class="text-danger">Selisih: ' + (selisih > 0 ? '+' : '') + selisih + '</span>');
+                $('#rowSaldoKartu').show();
             }
 
             // Helper terpisah karena fmtQty di dalam renderKartuTable pakai closure atas `meta` lokal

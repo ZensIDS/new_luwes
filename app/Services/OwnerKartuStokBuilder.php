@@ -15,8 +15,8 @@ use Illuminate\Support\Collection;
 /**
  * Versi toko dari KartuStokBuilder (gudang).
  *
- * Kartu stok dihitung per PRODUK (bukan seluruh tabel) dan running balance dihitung
- * per batch (owner_stocks) secara independen, sama seperti gudang menghitung per SKU.
+ * Kartu stok dihitung per PRODUK. Tahap F4: running balance dihitung per produk per outlet
+ * (bukan per batch), baris satu transaksi yang terpecah ke beberapa batch digabung.
  *
  * Stok fisik = owner_stocks.qty (sumber kebenaran). Saldo kartu = total Masuk - Keluar di
  * stock_movements. Selisih keduanya ditampilkan apa adanya.
@@ -71,92 +71,82 @@ class OwnerKartuStokBuilder
                 'reference_id', 'qty_in', 'qty_out', 'notes', 'created_at',
             ]);
 
-        $stockIds = $stocks->pluck('id')->flip();
+        // Tahap F4: SATU saldo berjalan per produk per outlet (tanpa batch). Baris satu transaksi
+        // yang terpecah ke beberapa batch digabung (outlet + referensi + menit yang sama).
+        $keteranganMap = $this->buildKeteranganMap($movements);
+        $rows = collect();
+        $saldo = [];
 
-        // Movement yang batch-nya tidak ditemukan (batch dihapus / owner_stock_id kosong)
-        // tetap ditampilkan, selisihnya ikut terlihat di ringkasan.
-        [$assigned, $unassigned] = $movements->partition(
-            fn ($movement) => $movement->owner_stock_id && $stockIds->has($movement->owner_stock_id)
-        );
-
-        $assignedByStock = $assigned->groupBy('owner_stock_id');
-        $keteranganMap   = $this->buildKeteranganMap($movements);
-
-        $rows      = collect();
-        $breakdown = collect();
-
-        foreach ($stocks as $stock) {
-            $price   = (float) $stock->hpp;
-            $outlet  = $outletNames[$stock->owner_id] ?? '-';
-            $batch   = $this->batchLabel($stock);
-
-            $running = $this->walk(
-                $assignedByStock->get($stock->id, collect()),
-                $rows,
-                $outlet,
-                $batch,
-                $price,
-                $keteranganMap
-            );
-
-            $qtyFisik = (int) $stock->qty;
-            $supplier = $stock->stock?->pembelian?->supplier?->name
-                ?? ($stock->source_type === OutletPurchase::class ? ($purchaseSuppliers[$stock->source_id] ?? null) : null)
-                ?? '-';
-
-            $breakdown->push([
-                'owner_stock_id' => $stock->id,
-                'outlet'         => $outlet,
-                'batch'          => $batch,
-                'serial_number'  => $stock->stock?->serial_number ?: '-',
-                'expired_at'     => optional($stock->expired_at)->toDateString() ?: '-',
-                'supplier'       => $supplier,
-                'hpp'            => $price,
-                'qty'            => $qtyFisik,            // stok fisik (owner_stocks.qty)
-                'saldo_kartu'    => (int) $running,       // hasil jumlah Masuk - Keluar di log
-                'selisih'        => $qtyFisik - (int) $running,
-            ]);
-        }
-
-        // Movement tanpa batch: satu baris ringkasan per outlet supaya saldo tidak tercampur.
-        foreach ($unassigned->groupBy('owner_id') as $ownerId => $group) {
+        foreach ($movements->groupBy('owner_id') as $ownerId => $group) {
             $outlet = $outletNames[$ownerId] ?? '-';
+            $running = 0.0;
+            $merged = [];
+            foreach ($group as $movement) {
+                $key = $movement->reference_type && $movement->reference_id
+                    ? $movement->reference_type.'#'.$movement->reference_id.'@'.$movement->created_at->format('Y-m-d H:i')
+                    : 'm#'.$movement->id;
+                $last = array_key_last($merged);
+                if ($last !== null && $merged[$last]['key'] === $key) {
+                    $merged[$last]['masuk'] += (float) ($movement->qty_in ?? 0);
+                    $merged[$last]['keluar'] += (float) ($movement->qty_out ?? 0);
+                    $merged[$last]['is_return'] = $merged[$last]['is_return'] || $this->isReturn($movement);
+                    $this->appendKeteranganPart($merged[$last]['ket'], $keteranganMap[$movement->id] ?? '');
+                    continue;
+                }
+                $ket = [];
+                $this->appendKeteranganPart($ket, $keteranganMap[$movement->id] ?? '');
+                $merged[] = [
+                    'key' => $key,
+                    'movement' => $movement,
+                    'masuk' => (float) ($movement->qty_in ?? 0),
+                    'keluar' => (float) ($movement->qty_out ?? 0),
+                    'is_return' => $this->isReturn($movement),
+                    'ket' => $ket,
+                ];
+            }
 
-            $running = $this->walk(
-                $group,
-                $rows,
-                $outlet,
-                '(tanpa batch)',
-                (float) ($product->harga_beli ?? 0),
-                $keteranganMap
-            );
-
-            $breakdown->push([
-                'owner_stock_id' => null,
-                'outlet'         => $outlet,
-                'batch'          => '(movement tanpa batch)',
-                'serial_number'  => '-',
-                'expired_at'     => '-',
-                'supplier'       => '-',
-                'hpp'            => 0.0,
-                'qty'            => 0,
-                'saldo_kartu'    => (int) $running,
-                'selisih'        => 0 - (int) $running,
-            ]);
+            foreach ($merged as $m) {
+                $stokAwal = $running;
+                $running = $stokAwal + $m['masuk'] - $m['keluar'];
+                $movement = $m['movement'];
+                $rows->push([
+                    'sort_key'   => $movement->created_at->format('Y-m-d H:i:s').'-'.str_pad((string) $movement->id, 10, '0', STR_PAD_LEFT),
+                    'tanggal'    => $movement->created_at->format('Y-m-d H:i'),
+                    'outlet'     => $outlet,
+                    'type'       => $movement->type,
+                    'is_return'  => $m['is_return'],
+                    'stok_awal'  => $stokAwal,
+                    'masuk'      => $m['masuk'],
+                    'keluar'     => $m['keluar'],
+                    'stok_akhir' => $running,
+                    'keterangan' => $m['ket'] ? implode(' | ', $m['ket']) : '-',
+                ]);
+            }
+            $saldo[$ownerId] = $running;
         }
 
-        $totalQty   = (int) $stocks->sum('qty');
-        $totalSaldo = (int) $breakdown->sum('saldo_kartu');
-        // Nilai persediaan = SUM(stok fisik x HPP) semua batch.
-        $totalNilai = (float) $stocks->sum(fn ($stock) => (int) $stock->qty * (float) $stock->hpp);
+        // Ringkasan per outlet (stok fisik vs saldo kartu), tanpa rincian batch.
+        $outletSummary = collect($scope)->map(function ($ownerId) use ($stocks, $saldo, $outletNames) {
+            $qty = (float) $stocks->where('owner_id', $ownerId)->sum('qty');
+            $kartu = (float) ($saldo[$ownerId] ?? 0);
 
-        $suppliersDisplay = $breakdown
-            ->pluck('supplier')
-            ->filter(fn ($name) => $name && $name !== '-')
+            return ['outlet' => $outletNames[$ownerId] ?? '-', 'qty' => $qty, 'saldo_kartu' => $kartu, 'selisih' => $qty - $kartu];
+        })->filter(fn ($row) => $row['qty'] != 0 || $row['saldo_kartu'] != 0)->values();
+
+        $totalQty   = (float) $stocks->sum('qty');
+        $totalSaldo = (float) array_sum($saldo);
+        // F5: nilai persediaan = SUM(stok fisik x HPP) semua batch, hanya sebagai total.
+        $totalNilai = (float) $stocks->sum(fn ($stock) => (float) $stock->qty * (float) $stock->hpp);
+
+        $suppliersDisplay = $stocks
+            ->map(fn ($stock) => $stock->stock?->pembelian?->supplier?->name
+                ?? ($stock->source_type === OutletPurchase::class ? ($purchaseSuppliers[$stock->source_id] ?? null) : null))
+            ->filter()
             ->unique()
             ->values()
             ->implode(', ');
 
+        // Urut waktu; saat "semua outlet" kolom outlet tetap ditampilkan.
         $transactions = $rows
             ->sortBy('sort_key')
             ->values()
@@ -183,46 +173,9 @@ class OwnerKartuStokBuilder
                 'total_saldo_kartu' => $totalSaldo,
                 'total_selisih'     => $totalQty - $totalSaldo,
                 'total_nilai'       => $totalNilai,
-                'batch_count'       => $stocks->count(),
-                'breakdown'         => $breakdown->values(),
+                'outlets'           => $outletSummary,
             ],
         ];
-    }
-
-    /**
-     * Jalankan running balance untuk satu batch, masukkan barisnya ke $rows,
-     * lalu kembalikan saldo akhir batch tersebut.
-     */
-    protected function walk(Collection $movements, Collection $rows, string $outlet, string $batch, float $price, array $keteranganMap): int
-    {
-        $running = 0;
-
-        foreach ($movements as $movement) {
-            $stokAwal  = $running;
-            $masuk     = (int) ($movement->qty_in ?? 0);
-            $keluar    = (int) ($movement->qty_out ?? 0);
-            $stokAkhir = $stokAwal + $masuk - $keluar;
-
-            $rows->push([
-                'sort_key'   => $movement->created_at->format('Y-m-d H:i:s') . '-' . str_pad((string) $movement->id, 10, '0', STR_PAD_LEFT),
-                'tanggal'    => $movement->created_at->format('Y-m-d H:i'),
-                'outlet'     => $outlet,
-                'batch'      => $batch,
-                'type'       => $movement->type,
-                'is_return'  => $this->isReturn($movement),
-                'stok_awal'  => $stokAwal,
-                'masuk'      => $masuk,
-                'keluar'     => $keluar,
-                'stok_akhir' => $stokAkhir,
-                'harga'      => $price,
-                'nilai'      => $stokAkhir * $price,
-                'keterangan' => $keteranganMap[$movement->id] ?? '-',
-            ]);
-
-            $running = $stokAkhir;
-        }
-
-        return $running;
     }
 
     protected function batchLabel(OwnerStock $stock): string

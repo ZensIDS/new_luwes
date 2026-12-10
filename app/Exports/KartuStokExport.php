@@ -39,11 +39,10 @@ class KartuStokExport implements FromCollection, WithHeadings, WithMapping, With
         foreach ($kartu['transactions'] as $t) {
             $this->transactions[] = [
                 'tanggal'    => Carbon::parse($t['tanggal'])->isoFormat('DD MMMM YYYY'),
-                'batch'      => $t['sku'],
                 'keterangan' => $t['keterangan'] ?? '-',
                 'masuk'      => $t['masuk'] > 0 ? $t['masuk'] : '0',
                 'keluar'     => $t['keluar'] > 0 ? $t['keluar'] : '0',
-                'total'      => $t['stok_akhir'] ?? '0', // saldo berjalan per SKU
+                'total'      => $t['stok_akhir'] ?? '0', // Tahap F: satu saldo berjalan per produk
             ];
         }
     }
@@ -55,7 +54,7 @@ class KartuStokExport implements FromCollection, WithHeadings, WithMapping, With
 
     public function headings(): array
     {
-        return ['Tanggal', 'No Batch', 'Keterangan', 'Qty Masuk', 'Qty Keluar', 'Total'];
+        return ['Tanggal', 'Keterangan', 'Qty Masuk', 'Qty Keluar', 'Saldo'];
     }
 
     public function map($row): array
@@ -68,7 +67,6 @@ class KartuStokExport implements FromCollection, WithHeadings, WithMapping, With
 
         return [
             $row['tanggal'],
-            $row['batch'],
             $row['keterangan'],
             $fmt($row['masuk']),
             $fmt($row['keluar']),
@@ -137,11 +135,11 @@ class KartuStokExport implements FromCollection, WithHeadings, WithMapping, With
         $sheet->setCellValue('H12', $this->product->lokasi ?? '-');
         $sheet->getStyle('F12')->getFont()->setBold(true);
 
-        $sheet->setCellValue('B14', 'Mutasi Stok (semua SKU)');
+        $sheet->setCellValue('B14', 'Mutasi Stok (total semua batch)');
         $sheet->getStyle('B14')->getFont()->setBold(true);
 
         // TABLE HEADER
-        $sheet->getStyle('B15:H15')->applyFromArray([
+        $sheet->getStyle('B15:F15')->applyFromArray([
             'font' => ['bold' => true],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'wrapText' => true],
             'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]],
@@ -150,22 +148,20 @@ class KartuStokExport implements FromCollection, WithHeadings, WithMapping, With
 
         $highestRow = $sheet->getHighestRow();
         if ($highestRow > 15) {
-            $sheet->getStyle('B16:H'.$highestRow)
+            $sheet->getStyle('B16:F'.$highestRow)
                 ->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
         }
 
         $sheet->getColumnDimension('B')->setWidth(16);
-        $sheet->getColumnDimension('C')->setWidth(20);
-        $sheet->getColumnDimension('D')->setWidth(24);
+        $sheet->getColumnDimension('C')->setWidth(36);
+        $sheet->getStyle('C')->getAlignment()->setWrapText(true);
+        $sheet->getColumnDimension('D')->setWidth(14);
         $sheet->getColumnDimension('E')->setWidth(12);
         $sheet->getColumnDimension('F')->setWidth(12);
         $sheet->getColumnDimension('G')->setWidth(12);
         $sheet->getColumnDimension('H')->setWidth(12);
 
-        $sheet->getStyle('E')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-        $sheet->getStyle('F')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-        $sheet->getStyle('G')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-        $sheet->getStyle('H')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $sheet->getStyle('D16:F'.max(16, $highestRow))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
         // SUMMARY
         $summary     = $this->kartu['product_summary'];
@@ -185,27 +181,14 @@ class KartuStokExport implements FromCollection, WithHeadings, WithMapping, With
 
         $sheet->setCellValue('B'.($summaryRow + 2), 'Selisih :');
         $sheet->setCellValue('D'.($summaryRow + 2), $summary['total_selisih']);
+        // Tahap F5: nilai persediaan hanya sebagai total (qty x harga beli tiap batch).
+        $sheet->setCellValue('F'.($summaryRow + 2), 'Nilai Persediaan :');
+        $sheet->setCellValue('H'.($summaryRow + 2), (float) $summary['total_nilai']);
+        $sheet->getStyle('H'.($summaryRow + 2))->getNumberFormat()->setFormatCode('"Rp "#,##0');
 
         $sheet->getStyle('B'.$summaryRow.':H'.($summaryRow + 2))
             ->getBorders()->getOutline()->setBorderStyle(Border::BORDER_THIN);
-
-        // RINCIAN PER SKU
-        $r = $summaryRow + 4;
-        $sheet->setCellValue('B'.$r, 'Rincian per SKU');
-        $sheet->getStyle('B'.$r)->getFont()->setBold(true);
-        $r++;
-        $sheet->setCellValue('B'.$r, 'SKU');
-        $sheet->setCellValue('D'.$r, 'Stok Fisik');
-        $sheet->setCellValue('F'.$r, 'Saldo Kartu');
-        $sheet->setCellValue('H'.$r, 'Selisih');
-        $sheet->getStyle('B'.$r.':H'.$r)->getFont()->setBold(true);
-        foreach ($summary['breakdown'] as $b) {
-            $r++;
-            $sheet->setCellValue('B'.$r, $b['sku']);
-            $sheet->setCellValue('D'.$r, $b['qty']);
-            $sheet->setCellValue('F'.$r, $b['saldo_kartu']);
-            $sheet->setCellValue('H'.$r, $b['selisih']);
-        }
+        $r = $summaryRow + 2;
 
         // SIGNATURE
         $row = $r + 3;
