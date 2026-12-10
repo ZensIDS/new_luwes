@@ -815,6 +815,7 @@ const Cart = () => {
                 }}
             />
             <PaymentModal
+                feeBase={Math.round(getSubtotal()) + kresekTotal}
                 open={paymentModalOpen}
                 grandTotal={grandTotal}
                 paymentMethods={paymentMethods}

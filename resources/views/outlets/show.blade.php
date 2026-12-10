@@ -28,7 +28,7 @@
                         @if ($canSeeCash)
                             <span>Saldo awal <b>Rp {{ number_format($summary['opening_cash'] ?? 0, 0, ',', '.') }}</b></span>
                             <span>Penjualan tunai <b>Rp {{ number_format($summary['cash_sales'] ?? 0, 0, ',', '.') }}</b></span>
-                            <span>Non-tunai <b>Rp {{ number_format($summary['breakdown']['non_cash_total'] ?? 0, 0, ',', '.') }}</b></span>
+                            <span title="Penjualan non-tunai tanpa charge">Non-tunai <b>Rp {{ number_format($summary['breakdown']['non_cash_before_charge'] ?? 0, 0, ',', '.') }}</b></span>
                         @endif
                         <span>Voucher <b>{{ number_format($summary['breakdown']['voucher_count'] ?? 0, 0, ',', '.') }}x / Rp {{ number_format($summary['breakdown']['voucher_total'] ?? 0, 0, ',', '.') }}</b></span>
                         <span>BON <b class="text-danger">Rp {{ number_format($summary['cash_out'] ?? 0, 0, ',', '.') }}</b></span>
@@ -233,7 +233,7 @@
                                     @endif
                                     @if ($canSeeCash)
                                         <tr id="closeExpectedRow" class="info" data-expected="{{ (float) ($summary['expected_cash'] ?? 0) }}">
-                                            <th>Uang hasil penjualan yang seharusnya ada</th>
+                                            <th>Seharusnya ada <small class="text-muted">(Tunai Komputer setelah BON)</small></th>
                                             <th class="text-right">Rp {{ number_format($summary['expected_cash'] ?? 0, 0, ',', '.') }}</th>
                                         </tr>
                                     @endif
@@ -256,7 +256,7 @@
                                 </p>
                             @endif
 
-                            @include('cashier._breakdown', ['breakdown' => $summary['breakdown'] ?? \App\Models\CashierSession::emptyBreakdown(), 'showCash' => $canSeeCash])
+                            @include('cashier._breakdown', ['breakdown' => $summary['breakdown'] ?? \App\Models\CashierSession::emptyBreakdown(), 'showCash' => $canSeeCash, 'slipSummary' => true, 'cashBeforeBon' => (float) ($summary['expected_cash'] ?? 0) + (float) ($summary['cash_out'] ?? 0)])
 
                             <div class="row">
                                 <div class="col-sm-6 form-group">

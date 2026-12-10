@@ -149,11 +149,12 @@ class CashierSession extends Model
             $key = mb_strtolower($first);
 
             if (! isset($grouped[$key])) {
-                $grouped[$key] = ['name' => $first, 'is_cash' => false, 'count' => 0, 'total' => 0.0];
+                $grouped[$key] = ['name' => $first, 'is_cash' => false, 'count' => 0, 'total' => 0.0, 'charge' => 0.0];
             }
             $grouped[$key]['is_cash'] = $grouped[$key]['is_cash'] || (bool) ($payment['is_cash'] ?? false);
             $grouped[$key]['count'] += (int) ($payment['count'] ?? 0);
             $grouped[$key]['total'] += (float) ($payment['total'] ?? 0);
+            $grouped[$key]['charge'] += (float) ($payment['charge'] ?? 0);
         }
 
         $grouped = array_values($grouped);
@@ -168,6 +169,12 @@ class CashierSession extends Model
             'sales_count' => 0,
             'sales_total' => 0.0,
             'non_cash_total' => 0.0,
+            // Tahap H: non-tunai tanpa charge (untuk slip dan modal tutup kasir).
+            'non_cash_before_charge' => 0.0,
+            // Tahap D: sales_total = total + charge (uang yang dibayar pelanggan).
+            // charge_total dari penjualans.payment_fee_amount; sales_before_charge = sales_total - charge_total.
+            'charge_total' => 0.0,
+            'sales_before_charge' => 0.0,
             'payments' => [],
             // voucher_* sudah termasuk cashback (cashback tampil menyatu dengan voucher).
             'voucher_count' => 0,
@@ -199,7 +206,7 @@ class CashierSession extends Model
         $payments = Penjualan::query()
             ->whereIn('cashier_session_id', $sessionIds)
             ->where('status', 'paid')
-            ->selectRaw("cashier_session_id, {$methodExpr} as method, COUNT(*) as trx, SUM(COALESCE(grand_total, total, 0)) as total, SUM(COALESCE(cashback_qty, 0)) as cashback_qty, SUM(COALESCE(cashback_total, 0)) as cashback_total")
+            ->selectRaw("cashier_session_id, {$methodExpr} as method, COUNT(*) as trx, SUM(COALESCE(grand_total, total, 0)) as total, SUM(COALESCE(payment_fee_amount, 0)) as charge, SUM(COALESCE(cashback_qty, 0)) as cashback_qty, SUM(COALESCE(cashback_total, 0)) as cashback_total")
             ->groupByRaw("cashier_session_id, {$methodExpr}")
             ->get();
 
@@ -207,19 +214,25 @@ class CashierSession extends Model
             $id = (int) $row->cashier_session_id;
             $isCash = self::isCashPaymentName($row->method);
             $total = (float) $row->total;
+            $charge = (float) $row->charge;
 
             $result[$id]['payments'][] = [
                 'name' => (string) $row->method,
                 'is_cash' => $isCash,
                 'count' => (int) $row->trx,
                 'total' => $total,
+                'charge' => $charge,
+                'before_charge' => $total - $charge,
             ];
+            $result[$id]['charge_total'] += $charge;
+            $result[$id]['sales_before_charge'] += $total - $charge;
             $result[$id]['cashback_count'] += (int) $row->cashback_qty;
             $result[$id]['cashback_total'] += (float) $row->cashback_total;
             $result[$id]['sales_count'] += (int) $row->trx;
             $result[$id]['sales_total'] += $total;
             if (! $isCash) {
                 $result[$id]['non_cash_total'] += $total;
+                $result[$id]['non_cash_before_charge'] += $total - $charge;
             }
         }
 
@@ -255,8 +268,9 @@ class CashierSession extends Model
 
     public function summary(): array
     {
+        // Tahap H7: tunai dihitung tanpa charge (hari ini tunai tidak kena charge, hasil sama).
         $cashSales = (float) $this->cashSales()
-            ->sum(DB::raw('COALESCE(grand_total, total, 0)'));
+            ->sum(DB::raw('COALESCE(grand_total, total, 0) - COALESCE(payment_fee_amount, 0)'));
         $cashIn = (float) $this->drawerEntries()->where('type', 'cash_in')->sum('amount');
         $cashOut = (float) $this->drawerEntries()
             ->whereIn('type', ['bon', 'cash_out'])

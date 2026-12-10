@@ -77,49 +77,48 @@ class CashierSlipController extends Controller
             ['Tutup', $session->closed_at?->format('d/m/Y H:i') ?? '-'],
         ];
 
-        // Urutan slip tutup kasir (tanpa judul "PENJUALAN" dan tanpa "RINCIAN BON"):
-        //   BON, ATM/QRIS, Voucher, Uang fisik
-        //   -----
-        //   TUNAI: TOTAL, Tunai Komputer
-        //   -----
-        //   Selisih
-        // ATM/QRIS = SEMUA penjualan non-tunai (ATM, QRIS, transfer, dll) digabung jadi satu baris.
-        // TOTAL = jumlah baris di atas garis: BON + ATM/QRIS + Voucher + Uang fisik.
-        // Tunai Komputer = uang tunai yang seharusnya ada menurut sistem (expected_cash), rumusnya tidak berubah.
-        $nonCashCount = (int) collect($breakdown['payments'])
-            ->reject(fn ($p) => (bool) ($p['is_cash'] ?? CashierSession::isCashPaymentName($p['name'] ?? '')))
-            ->sum('count');
-        $nonCashTotal = (float) $breakdown['non_cash_total'];
+        // Susunan slip tutup kasir (Tahap H, bentuk dua blok), semua angka tanpa charge:
+        //   PENJUALAN: Tunai, ATM/QRIS, Total Penjualan (= Tunai + ATM/QRIS), lalu Voucher dan Charge sebagai keterangan
+        //   CEK UANG TUNAI: Tunai Komputer, BON, Seharusnya ada (= expected_cash), Uang fisik, SELISIH
+        // Tunai = Tunai Komputer sebelum BON; sudah memuat kas masuk dan dikurangi uang kembali retur.
+        // Voucher dan Charge tidak ikut Total Penjualan maupun selisih.
+        // ATM/QRIS = SEMUA penjualan non-tunai digabung jadi satu baris.
+        $nonCashRows = collect($breakdown['payments'])
+            ->reject(fn ($p) => (bool) ($p['is_cash'] ?? CashierSession::isCashPaymentName($p['name'] ?? '')));
+        $nonCashCount = (int) $nonCashRows->sum('count');
+        $nonCashTotal = (float) $nonCashRows
+            ->sum(fn ($p) => (float) ($p['before_charge'] ?? ((float) ($p['total'] ?? 0) - (float) ($p['charge'] ?? 0))));
         $hasVoucher = (int) $breakdown['voucher_count'] > 0;
         $voucherTotal = $hasVoucher ? (float) $breakdown['voucher_total'] : 0.0;
         $bonTotal = (float) $session->cash_out;
         $closingCash = (float) $session->closing_cash;
+        $expectedCash = (float) $session->expected_cash;
+        $cashBeforeBon = $expectedCash + $bonTotal;
+        $chargeTotal = (float) ($breakdown['charge_total'] ?? 0);
 
-        $topRows = [
-            ['BON', $this->n($bonTotal), 0],
+        $salesRows = [
+            ['Tunai', $this->n($cashBeforeBon), 0],
             ['ATM/QRIS (' . $nonCashCount . ')', $this->n($nonCashTotal), 0],
+            ['Total Penjualan', 'Rp ' . $this->n($cashBeforeBon + $nonCashTotal), 1],
         ];
         if ($hasVoucher) {
-            $topRows[] = ['Voucher ' . $breakdown['voucher_count'] . ' lbr', $this->n($voucherTotal), 0];
+            $salesRows[] = ['Voucher ' . $breakdown['voucher_count'] . ' lbr', $this->n($voucherTotal), 0];
         }
-        $topRows[] = ['Uang fisik', 'Rp ' . $this->n($closingCash), 1];
+        if ($chargeTotal > 0) {
+            $salesRows[] = ['Charge', $this->n($chargeTotal), 0];
+        }
 
         $cashRows = [
-            ['TOTAL', 'Rp ' . $this->n($bonTotal + $nonCashTotal + $voucherTotal + $closingCash), 1],
-        ];
-        if ((float) $session->cash_in > 0) {
-            $cashRows[] = ['Kas masuk', $this->n($session->cash_in), 0];
-        }
-        $cashRows[] = ['Tunai Komputer', 'Rp ' . $this->n($session->expected_cash), 1];
-
-        $diffRows = [
-            ['Selisih', $diff == 0 ? 'Pas' : (($diff > 0 ? '+' : '-') . $this->n(abs($diff))), 1],
+            ['Tunai Komputer', $this->n($cashBeforeBon), 0],
+            ['BON', '-' . $this->n($bonTotal), 0],
+            ['Seharusnya ada', 'Rp ' . $this->n($expectedCash), 1],
+            ['Uang fisik', 'Rp ' . $this->n($closingCash), 1],
+            ['SELISIH', $diff == 0 ? 'Pas' : (($diff > 0 ? '+' : '-') . $this->n(abs($diff))), 1],
         ];
 
         $sections = [
-            ['title' => null, 'rows' => $topRows, 'lines' => []],
-            ['title' => 'TUNAI', 'rows' => $cashRows, 'lines' => []],
-            ['title' => null, 'rows' => $diffRows, 'lines' => []],
+            ['title' => 'PENJUALAN', 'rows' => $salesRows, 'lines' => []],
+            ['title' => 'CEK UANG TUNAI', 'rows' => $cashRows, 'lines' => []],
         ];
         if (filled($session->closing_note)) {
             $sections[] = ['title' => null, 'rows' => [], 'lines' => ['Catatan: ' . trim((string) $session->closing_note)]];

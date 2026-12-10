@@ -99,9 +99,9 @@
     @if ($isReceipts)
         <p>Min Dasar: hasil hitung 3 bulan barang masuk toko (DO + POUT yang diterima, jumlah semua outlet). Produk yang
             belum punya data barang masuk 3 bulan bernilai 0 (belum cukup data); min manual produk tidak dipakai. Min
-            Final = Min Dasar + adjustment aktif (Adj %). Faktor per outlet dari jumlah penerimaan (DO + POUT) per
-            bulan: 1 = 2,5; 2 = 1,875; 3 = 1,25; 4 atau lebih = 0,625. Status Out of Stock bila stok gudang &lt; Min
-            Final. Saran PO = Min Final - stok gudang (bila Out of Stock).</p>
+            Final = Min Dasar + adjustment aktif (Adj %). Min Dasar per outlet = dibulatkan ke atas (total barang masuk
+            3 bulan / 3), tanpa faktor. Status Out of Stock bila stok gudang &lt; Min Final. Saran PO = Min Final - stok
+            gudang (bila Out of Stock).</p>
     @else
         <p>Min Dasar: hasil hitung 3 bulan (jumlah semua outlet) bila produk sudah punya 3 bulan data penjualan, selain
             itu memakai Min Manual. Min Final = Min Dasar + adjustment aktif (Adj %). Faktor PO per outlet: 1 PO/bulan =

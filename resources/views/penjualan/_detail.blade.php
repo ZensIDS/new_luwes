@@ -62,6 +62,14 @@
         <tr>
             <th colspan="4" class="text-right">Grand Total : @currency($value->grand_total ?? ($totalCost - $value->discount - $value->voucher?->value))</th>
         </tr>
+        @if ((float) ($value->payment_fee_amount ?? 0) > 0)
+            <tr>
+                <th colspan="4" class="text-right">Charge {{ $value->payment_method_name }} : +@currency($value->payment_fee_amount)</th>
+            </tr>
+            <tr>
+                <th colspan="4" class="text-right">Total + Charge : @currency(($value->grand_total ?? $value->total) + $value->payment_fee_amount)</th>
+            </tr>
+        @endif
         <tr>
             <th colspan="3" class="text-right">Dibayar</th>
             <th class="text-right">@currency($value->paid_amount ?? $value->total ?? 0)</th>

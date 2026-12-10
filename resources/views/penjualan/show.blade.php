@@ -89,9 +89,6 @@
                                 <tr>
                                     <th colspan="4" class="text-sm text-right">Disc Toko : -@currency($penjualan->discount_total ?? $penjualan->discount)</th>
                                 </tr>
-                                <tr>
-                                    <th colspan="4" class="text-sm text-right">Voucher : -@currency($penjualan->voucher_cashback_total)</th>
-                                </tr>
                                 @if (($penjualan->kresek_total ?? 0) > 0)
                                     <tr>
                                         <th colspan="4" class="text-sm text-right">Kresek : +@currency($penjualan->kresek_total)</th>
@@ -112,20 +109,18 @@
                                         <th colspan="4" class="text-sm text-right">Kode Voucher: {{ $penjualan->vouchers->pluck('code')->join(', ') }}</th>
                                     </tr>
                                 @endif
-                                <tr>
-                                    <th colspan="4" class="text-right">Grand Total : @currency($grandTotal)</th>
-                                </tr>
-                                {{-- <tr> --}}
-                                    {{-- <th colspan="4" class="text-sm text-right">Di Bayar : @currency($penjualan->total)</th> --}}
-                                {{-- </tr> --}}
-                                @if ((float) ($penjualan->payment_fee_amount ?? 0) > 0)
+                                @php $feeAmount = (float) ($penjualan->payment_fee_amount ?? 0); @endphp
+                                @if ($feeAmount > 0)
                                     <tr>
-                                        <th colspan="4" class="text-sm text-right">Biaya {{ $penjualan->payment_method_name }} ({{ rtrim(rtrim(number_format($penjualan->payment_fee_percent, 2, ',', '.'), '0'), ',') }}%): @currency($penjualan->payment_fee_amount)</th>
-                                    </tr>
-                                    <tr>
-                                        <th colspan="4" class="text-right">Total Bayar : @currency($grandTotal + $penjualan->payment_fee_amount)</th>
+                                        <th colspan="4" class="text-sm text-right">Biaya {{ $penjualan->payment_method_name }} ({{ rtrim(rtrim(number_format($penjualan->payment_fee_percent, 2, ',', '.'), '0'), ',') }}%): +@currency($feeAmount)</th>
                                     </tr>
                                 @endif
+                                <tr>
+                                    <th colspan="4" class="text-sm text-right">Voucher : -@currency($penjualan->voucher_cashback_total)</th>
+                                </tr>
+                                <tr>
+                                    <th colspan="4" class="text-right">{{ $feeAmount > 0 ? 'Total Bayar' : 'Grand Total' }} : @currency($grandTotal + $feeAmount)</th>
+                                </tr>
                                 <tr>
                                     <th colspan="4" class="text-sm text-right">Dibayar: @currency($penjualan->paid_amount ?? $penjualan->total)</th>
                                 </tr>

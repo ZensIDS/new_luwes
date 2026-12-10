@@ -309,6 +309,81 @@
         $(this).data('orig', $(this).val());
     });
 
+    // ===== Draft isian yang belum tersimpan (expired & qty) =====
+    // Disimpan di browser supaya tidak hilang bila halaman ter-refresh, tertutup,
+    // atau form disimpan sebagai draft sementara sebagian baris belum dicentang.
+    var DRAFT_KEY = 'penerimaan_draft_{{ $pembelian->id }}';
+    var DRAFT_TTL = 7 * 24 * 60 * 60 * 1000;
+    var IS_LOCKED = @json($isLocked);
+
+    function draftRows(callback) {
+        var seen = {};
+        $('.chk-autosave').each(function() {
+            var $chk = $(this);
+            var $row = $chk.closest('tr');
+            var stockId = $(`#stock-id-${$chk.data('row-index')}`).val();
+            var key;
+            if (stockId) {
+                key = 's' + stockId;
+            } else {
+                var productId = $chk.data('product-id');
+                seen[productId] = (seen[productId] || 0) + 1;
+                key = 'p' + productId + ':' + seen[productId];
+            }
+            callback(key, $row.find('.input-expired'), $row.find('.input-qty'), !!stockId);
+        });
+    }
+
+    function saveDraft() {
+        if (IS_LOCKED) return;
+        var rows = {};
+        draftRows(function(key, $exp, $qty, saved) {
+            var entry = {};
+            var exp = $exp.val() || '';
+            var orig = $exp.data('orig') || '';
+            if (saved ? exp !== orig : exp !== '') {
+                entry.exp = exp;
+                entry.base = orig;
+            }
+            if (!saved && $qty.val() !== $qty.attr('max')) {
+                entry.qty = $qty.val();
+            }
+            if (Object.keys(entry).length) rows[key] = entry;
+        });
+        try {
+            if (Object.keys(rows).length) {
+                localStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), rows: rows }));
+            } else {
+                localStorage.removeItem(DRAFT_KEY);
+            }
+        } catch (e) {}
+    }
+
+    function restoreDraft() {
+        try {
+            if (IS_LOCKED) {
+                localStorage.removeItem(DRAFT_KEY);
+                return;
+            }
+            var draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+            if (!draft || Date.now() - draft.at > DRAFT_TTL) return;
+            draftRows(function(key, $exp, $qty, saved) {
+                var entry = draft.rows[key];
+                if (!entry) return;
+                // Lewati bila nilai di server sudah berubah sejak draft dibuat.
+                if (entry.exp !== undefined && (!saved || entry.base === ($exp.data('orig') || ''))) {
+                    $exp.val(entry.exp);
+                }
+                if (!saved && entry.qty !== undefined) {
+                    $qty.val(entry.qty);
+                }
+            });
+        } catch (e) {}
+    }
+
+    restoreDraft();
+    $(document).on('input change', '.input-expired, .input-qty', saveDraft);
+
     $('form').on('submit', function() {
         $(this).find('.chk-autosave').each(function() {
             let $chk = $(this);
@@ -401,6 +476,9 @@
                         .prop('disabled', false)
                         .data('stock-id', response.stock_id);
 
+                    $row.find('.input-expired').data('orig', expiredAt || '');
+                    saveDraft();
+
                     // Munculkan tombol Batalkan langsung tanpa refresh
                     $row.find('.btn-cancel-receipt')
                         .data('stock-id', response.stock_id)
@@ -442,6 +520,7 @@
             return;
         }
 
+        let $row = $btn.closest('tr');
         let $icon = $btn.find('i');
         $btn.prop('disabled', true);
         $icon.removeClass('fa-undo').addClass('fa-spinner fa-spin');
@@ -456,7 +535,14 @@
             dataType: 'json',
             success: function(response) {
                 if (response.success) {
-                    window.location.reload();
+                    // Halaman terkunci (completed) tidak punya isian yang bisa hilang.
+                    if (IS_LOCKED) {
+                        window.location.reload();
+                        return;
+                    }
+                    resetRow($row, response);
+                    $btn.prop('disabled', false);
+                    $icon.removeClass('fa-spinner fa-spin').addClass('fa-undo');
                 } else {
                     $btn.prop('disabled', false);
                     $icon.removeClass('fa-spinner fa-spin').addClass('fa-undo');
@@ -475,6 +561,28 @@
             }
         });
     });
+
+    // Kembalikan SATU baris ke status belum diterima; baris lain tidak disentuh.
+    function resetRow($row, response) {
+        let $chk = $row.find('.chk-autosave');
+        let rowIndex = $chk.data('row-index');
+
+        $(`#stock-id-${rowIndex}`).val('');
+        $(`#confirmed-${rowIndex}`).val(0);
+        $chk.prop('checked', false).data('stock-id', '');
+
+        $row.removeClass('bg-light-green');
+        $row.find('.input-qty').prop('readonly', false).val(response.qty);
+        $row.find('.input-expired').data('orig', '');
+        $row.find('.btn-update-expired').prop('disabled', true).data('stock-id', '');
+        $row.find('.btn-cancel-receipt').data('stock-id', '').hide();
+        $row.find('.cancel-placeholder').show();
+
+        if (response.reopened) {
+            $('select[name="receipt_status"]').val('draft');
+        }
+        saveDraft();
+    }
 
     $(document).on('click', '.btn-update-expired', function() {
         let $btn      = $(this);
@@ -505,6 +613,8 @@
                 $icon.removeClass('fa-spinner fa-spin').addClass('fa-check');
 
                 if (response.success) {
+                    $row.find('.input-expired').data('orig', expiredAt || '');
+                    saveDraft();
                     $row.find('.input-expired').css('background-color', '#dff0d8');
                     setTimeout(function() {
                         $row.find('.input-expired').css('background-color', '');

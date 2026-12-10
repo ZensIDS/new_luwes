@@ -21,132 +21,68 @@ class KartuStokBuilder
 {
     public function build(Product $product): array
     {
-        // Semua batch/SKU produk ini. Stok fisik = stocks.qty (sumber kebenaran yang sama
-        // dengan menu Stok & Produk). Batch tanpa SKU tetap ikut dihitung.
+        // Stok fisik = stocks.qty semua batch (sumber kebenaran yang sama dengan menu Stok & Produk).
         $stocks = Stock::with('pembelian.supplier')
             ->where('product_id', $product->id)
-            ->orderBy('sku')
-            ->orderBy('id')
             ->get();
 
-        // Kartu ini adalah kartu stok gudang. Pergerakan owner stock outlet
-        // dicatat pada tabel yang sama, tetapi tidak boleh mengubah saldo gudang.
+        // Kartu stok gudang: movement owner stock outlet tidak ikut.
         $movements = StockMovement::where('product_id', $product->id)
             ->whereNull('owner_id')
             ->orderBy('created_at', 'asc')
             ->orderBy('id', 'asc')
             ->get();
 
-        [$movementsByStock, $unassigned] = $this->assignMovementsToStocks($movements, $stocks);
-
-        $allTransactions = collect();
-        $breakdown       = collect();
-
-        // Running balance dihitung per batch/SKU secara independen
-        foreach ($stocks as $stock) {
-            $stockMovements = $movementsByStock[$stock->id] ?? collect();
-            $keteranganMap  = $this->buildKeteranganMap($stockMovements, $stock);
-
-            $runningStock = 0;
-            $currentPrice = $stock->harga_beli;
-
-            foreach ($stockMovements as $movement) {
-                $stokAwal  = $runningStock;
-                $masuk     = $movement->qty_in ?? 0;
-                $keluar    = $movement->qty_out ?? 0;
-                $stokAkhir = $stokAwal + $masuk - $keluar;
-
-                $allTransactions->push([
-                    'sort_key'   => $movement->created_at->format('Y-m-d H:i:s') . '-' . str_pad($movement->id, 10, '0', STR_PAD_LEFT),
-                    'tanggal'    => $movement->created_at->format('Y-m-d'),
-                    'sku'        => $stock->sku ?: '-',
-                    'stok_awal'  => $stokAwal,
-                    'masuk'      => $masuk,
-                    'keluar'     => $keluar,
-                    'stok_akhir' => $stokAkhir,
-                    'harga'      => $currentPrice,
-                    'nilai'      => $stokAkhir * $currentPrice,
-                    'keterangan' => $keteranganMap[$movement->id] ?? '-',
-                ]);
-
-                $runningStock = $stokAkhir;
+        // Tahap F1/F2: SATU saldo berjalan per produk, urut waktu. Baris dari satu transaksi yang
+        // terpecah ke beberapa batch digabung (referensi sama, menit yang sama).
+        $keteranganMap = $this->buildKeteranganMap($movements, null);
+        $groups = [];
+        foreach ($movements as $movement) {
+            $key = $movement->reference_type && $movement->reference_id
+                ? $movement->reference_type.'#'.$movement->reference_id.'@'.$movement->created_at->format('Y-m-d H:i')
+                : 'm#'.$movement->id;
+            $last = array_key_last($groups);
+            if ($last !== null && $groups[$last]['key'] === $key) {
+                $groups[$last]['masuk'] += (float) ($movement->qty_in ?? 0);
+                $groups[$last]['keluar'] += (float) ($movement->qty_out ?? 0);
+                $groups[$last]['ket'][] = $keteranganMap[$movement->id] ?? '-';
+                continue;
             }
+            $groups[] = [
+                'key' => $key,
+                'tanggal' => $movement->created_at->format('Y-m-d'),
+                'masuk' => (float) ($movement->qty_in ?? 0),
+                'keluar' => (float) ($movement->qty_out ?? 0),
+                'ket' => [$keteranganMap[$movement->id] ?? '-'],
+            ];
+        }
 
-            $qtyFisik = (int) $stock->qty;
-
-            $breakdown->push([
-                'stock_id'     => $stock->id,
-                'sku'          => $stock->sku ?: '-',
-                'supplier'     => $stock->pembelian?->supplier?->name ?? '-',
-                'status'       => $stock->status,
-                'qty'          => $qtyFisik,                    // stok fisik (stocks.qty)
-                'qty_reserved' => (int) $stock->qty_reserved,   // sudah termasuk di qty
-                'saldo_kartu'  => (int) $runningStock,          // hasil jumlah Masuk - Keluar di log
-                'selisih'      => $qtyFisik - (int) $runningStock,
+        $transactions = collect();
+        $running = 0.0;
+        foreach ($groups as $group) {
+            $stokAwal = $running;
+            $running = $stokAwal + $group['masuk'] - $group['keluar'];
+            $transactions->push([
+                'tanggal'    => $group['tanggal'],
+                'stok_awal'  => $stokAwal,
+                'masuk'      => $group['masuk'],
+                'keluar'     => $group['keluar'],
+                'stok_akhir' => $running,
+                'keterangan' => $this->mergeKeterangan($group['ket']),
             ]);
         }
 
-        // Movement lama yang tidak bisa dipetakan ke batch manapun: tetap ditampilkan
-        // (tidak dibuang), dan selisihnya ikut terlihat di ringkasan.
-        if ($unassigned->isNotEmpty()) {
-            $keteranganMap = $this->buildKeteranganMap($unassigned, null);
-            $runningStock  = 0;
-            $currentPrice  = $product->harga_beli;
+        $totalQty      = (float) $stocks->sum('qty');
+        $totalReserved = (float) $stocks->sum('qty_reserved');
+        // F5: nilai persediaan = SUM(stok fisik x harga beli) tiap batch, hanya ditampilkan sebagai total.
+        $totalNilai    = (float) $stocks->sum(fn ($s) => (float) $s->qty * (float) $s->harga_beli);
 
-            foreach ($unassigned as $movement) {
-                $stokAwal  = $runningStock;
-                $masuk     = $movement->qty_in ?? 0;
-                $keluar    = $movement->qty_out ?? 0;
-                $stokAkhir = $stokAwal + $masuk - $keluar;
-
-                $allTransactions->push([
-                    'sort_key'   => $movement->created_at->format('Y-m-d H:i:s') . '-' . str_pad($movement->id, 10, '0', STR_PAD_LEFT),
-                    'tanggal'    => $movement->created_at->format('Y-m-d'),
-                    'sku'        => '(tanpa SKU)',
-                    'stok_awal'  => $stokAwal,
-                    'masuk'      => $masuk,
-                    'keluar'     => $keluar,
-                    'stok_akhir' => $stokAkhir,
-                    'harga'      => $currentPrice,
-                    'nilai'      => $stokAkhir * $currentPrice,
-                    'keterangan' => $keteranganMap[$movement->id] ?? '-',
-                ]);
-
-                $runningStock = $stokAkhir;
-            }
-
-            $breakdown->push([
-                'stock_id'     => null,
-                'sku'          => '(movement tanpa SKU)',
-                'supplier'     => '-',
-                'status'       => null,
-                'qty'          => 0,
-                'qty_reserved' => 0,
-                'saldo_kartu'  => (int) $runningStock,
-                'selisih'      => 0 - (int) $runningStock,
-            ]);
-        }
-
-        $totalQty      = (int) $stocks->sum('qty');
-        $totalReserved = (int) $stocks->sum('qty_reserved');
-        $totalSaldo    = (int) $breakdown->sum('saldo_kartu');
-        // Nilai persediaan = SUM(stok fisik x harga beli) semua batch (bukan cuma baris terakhir kartu)
-        $totalNilai    = (float) $stocks->sum(fn ($s) => (int) $s->qty * (float) $s->harga_beli);
-
-        $suppliersDisplay = $breakdown
-            ->pluck('supplier')
-            ->filter(fn($s) => $s && $s !== '-')
+        $suppliersDisplay = $stocks
+            ->map(fn ($s) => $s->pembelian?->supplier?->name)
+            ->filter()
             ->unique()
             ->values()
             ->implode(', ');
-
-        $result = $allTransactions
-            ->sortBy('sort_key')
-            ->values()
-            ->map(function ($t) {
-                unset($t['sort_key']);
-                return $t;
-            });
 
         return [
             'product' => [
@@ -159,18 +95,34 @@ class KartuStokBuilder
                 'satuan_besar' => $product->satuan_besar,
                 'satuan'       => $product->satuan,
             ],
-            'transactions' => $result->values(),
+            'transactions' => $transactions->values(),
             'product_summary' => [
                 'total_qty'         => $totalQty,
                 'total_reserved'    => $totalReserved,
-                'total_saldo_kartu' => $totalSaldo,
-                'total_selisih'     => $totalQty - $totalSaldo,
+                'total_saldo_kartu' => $running,
+                // F7: selisih stok fisik vs saldo kartu ditampilkan sebagai satu angka.
+                'total_selisih'     => $totalQty - $running,
                 'total_nilai'       => $totalNilai,
-                'breakdown'         => $breakdown->values(),
             ],
         ];
     }
 
+    /** Gabung keterangan beberapa batch: buang penanda "SKU: ..." dan duplikat. */
+    protected function mergeKeterangan(array $items): string
+    {
+        $parts = [];
+        foreach ($items as $item) {
+            foreach (explode(' | ', (string) $item) as $piece) {
+                $piece = trim((string) preg_replace('/,?\s*SKU:\s*\S+(\s+-\s+)?/u', ' ', $piece));
+                $piece = trim(preg_replace('/\s{2,}/', ' ', $piece), " -,");
+                if ($piece !== '') {
+                    $this->appendKeteranganPart($parts, $piece);
+                }
+            }
+        }
+
+        return $parts ? implode(' | ', $parts) : '-';
+    }
 
     /**
      * Petakan tiap StockMovement ke TEPAT SATU batch (Stock).

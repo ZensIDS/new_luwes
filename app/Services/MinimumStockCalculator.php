@@ -30,6 +30,10 @@ use Illuminate\Support\Facades\DB;
  * outlet mana pun sudah memenuhi syarat. Adjustment aktif (product_minimum_adjustments) menambah min dasar:
  *   min_final = CEIL(min_dasar x (1 + persen / 100)).
  *
+ * TAHAP G (revisi.md): basis receipts memakai rumus RATA-RATA (config min_stock.formula, default average):
+ *    min dasar = CEIL(total masuk toko 3 bulan / 3). Faktor, frekuensi, dan pemotong lonjakan tidak dipakai.
+ *    Syarat data 3 bulan (eligible) dan adjustment persen tetap. formula = factor mengembalikan rumus lama.
+ *
  * BASIS (config/min_stock.php, MIN_STOCK_BASIS):
  *  - sales    : rumus di atas apa adanya (rollback).
  *  - receipts : "penjualan" diganti BARANG MASUK toko 3 bulan (default).
@@ -53,6 +57,23 @@ class MinimumStockCalculator
     public const BASIS_SALES = 'sales';
 
     public const BASIS_RECEIPTS = 'receipts';
+
+    /** Tahap G: rumus min stok basis receipts. average = CEIL(total masuk 3 bulan / 3) (default), factor = rumus lama. */
+    public const FORMULA_AVERAGE = 'average';
+
+    public const FORMULA_FACTOR = 'factor';
+
+    /** Rumus aktif. Basis sales (rollback) selalu memakai faktor. Tanpa key config = average. */
+    public static function activeFormula(): string
+    {
+        if (self::activeBasis() === self::BASIS_SALES) {
+            return self::FORMULA_FACTOR;
+        }
+
+        return config('min_stock.formula', self::FORMULA_AVERAGE) === self::FORMULA_FACTOR
+            ? self::FORMULA_FACTOR
+            : self::FORMULA_AVERAGE;
+    }
 
     private const DO_FINAL = ['delivered', 'completed'];
 
@@ -102,12 +123,19 @@ class MinimumStockCalculator
         $frequency = max(1, min(4, (int) ceil($poPerMonth)));
         $factor = self::FACTORS[$frequency];
 
+        // Tahap G1: rumus rata-rata, faktor dan frekuensi tidak dipakai (dikembalikan sebagai 1 / null untuk info).
+        if (self::activeFormula() === self::FORMULA_AVERAGE) {
+            $frequency = null;
+            $factor = 1.0;
+        }
+
         return [
             'average_sold' => $averageSold,
             'po_per_month' => $poPerMonth,
             'frequency' => $frequency,
             'factor' => $factor,
-            'min_stock' => $eligible ? (int) ceil($averageSold * $factor) : $manualMin,
+            // round() dulu supaya 30/3 = 10 tidak jadi 11 karena pecahan float.
+            'min_stock' => $eligible ? (int) ceil(round($averageSold * $factor, 6)) : $manualMin,
         ];
     }
 
@@ -277,7 +305,8 @@ class MinimumStockCalculator
      */
     public function cappedTotal(array $monthly): float
     {
-        $multiplier = (float) config('min_stock.spike_cap', 0);
+        // Tahap G5: pemotong lonjakan dimatikan untuk rumus rata-rata (apa pun isi config spike_cap).
+        $multiplier = self::activeFormula() === self::FORMULA_AVERAGE ? 0.0 : (float) config('min_stock.spike_cap', 0);
         if ($multiplier <= 0 || count($monthly) === 0) {
             return (float) array_sum($monthly);
         }
@@ -567,7 +596,7 @@ class MinimumStockCalculator
                 'adjustment_pct' => $pct,
                 'average_sold' => (float) $rule['average_sold'],
                 'po_per_month' => (float) $rule['po_per_month'],
-                'frequency' => (int) $rule['frequency'],
+                'frequency' => $rule['frequency'] === null ? null : (int) $rule['frequency'],
                 'factor' => (float) $rule['factor'],
                 'first_sale' => $firstSale,
             ];

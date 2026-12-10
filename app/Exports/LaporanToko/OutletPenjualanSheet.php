@@ -13,7 +13,9 @@ class OutletPenjualanSheet extends BaseLaporanTokoExport
 
     protected function makeMeta(): ReportMeta
     {
-        return ReportMeta::fromRequest($this->request, 'LAPORAN PENJUALAN OUTLET', 'Penjualan-Toko', ['outlet', 'kasir', 'kategori']);
+        $meta = ReportMeta::fromRequest($this->request, 'LAPORAN PENJUALAN OUTLET', 'Penjualan-Toko', ['outlet', 'kasir', 'kategori']);
+
+        return empty($this->data['summary']['before_voucher']) ? $meta : $meta->withInfo(['Keterangan' => 'Belum dikurangi voucher/cashback dan charge']);
     }
 
     protected function sheetName(): string

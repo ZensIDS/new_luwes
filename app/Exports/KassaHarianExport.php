@@ -164,6 +164,9 @@ class KassaHarianExport extends BaseLaporanTokoExport
             }
 
             $bon = (float) ($drawer[$id]['bon'] ?? 0.0);
+            // Tahap D5: charge sesi (sudah termasuk di Tunai/Non Tunai karena grand_total memuat charge).
+            // Saat difilter kategori charge tidak dihitung (milik nota, bukan per barang).
+            $charge = $categoryFiltered ? 0.0 : (float) ($b['charge_total'] ?? 0);
 
             $setoranTutup = $closed ? (float) ($session->cash_removed ?? $session->closing_cash ?? 0) : null;
             $kasir = $session->shifts->pluck('name')->filter()->implode("\n");
@@ -180,6 +183,8 @@ class KassaHarianExport extends BaseLaporanTokoExport
                 'non_cash' => $nonCash,
                 'total_non_cash' => array_sum($nonCash),
                 'total_income' => $tunai + array_sum($nonCash),
+                'charge' => $charge,
+                'before_charge' => $tunai + array_sum($nonCash) - $charge,
                 'bon' => $bon,
                 'setoran' => $setoranTutup,
                 'total_setoran' => $bon + (float) ($setoranTutup ?? 0),
@@ -203,7 +208,7 @@ class KassaHarianExport extends BaseLaporanTokoExport
         $info = $base->info + [
             'Jumlah Sesi' => number_format(count($data['rows']), 0, ',', '.').' sesi',
             'Belum Tutup' => number_format($data['open'], 0, ',', '.').' sesi',
-        ];
+        ] + ($data['category_filtered'] ? ['Keterangan' => 'Belum dikurangi voucher/cashback dan charge'] : []);
 
         return new ReportMeta(
             $base->title,
@@ -240,7 +245,9 @@ class KassaHarianExport extends BaseLaporanTokoExport
             ['h' => 'Nama Kasir', 'wrap' => true],
             ['h' => 'Penjualan Tunai', 'fmt' => $rp],
             ['h' => 'Total Non Tunai', 'fmt' => $rp],
-            ['h' => 'Total Pendapatan', 'fmt' => $rp],
+            ['h' => 'Sebelum Charge', 'fmt' => $rp],
+            ['h' => 'Charge', 'fmt' => $rp],
+            ['h' => 'Total + Charge', 'fmt' => $rp],
             ['h' => 'Bon', 'fmt' => $rp],
             ['h' => 'Setoran Total', 'fmt' => $rp],
         ];
@@ -261,6 +268,8 @@ class KassaHarianExport extends BaseLaporanTokoExport
                 $row['kasir'].($row['closed'] ? '' : "\n(BELUM TUTUP)"),
                 $row['tunai'],
                 $row['total_non_cash'],
+                $row['before_charge'],
+                $data['category_filtered'] ? '-' : $row['charge'],
                 $row['total_income'],
                 $data['category_filtered'] ? '-' : $row['bon'],
                 $data['category_filtered'] ? '-' : $row['total_setoran'],
@@ -271,8 +280,8 @@ class KassaHarianExport extends BaseLaporanTokoExport
             $w->totalRow(
                 'TOTAL',
                 $data['category_filtered']
-                    ? [2 => 'sum', 3 => 'sum', 4 => 'sum']
-                    : [2 => 'sum', 3 => 'sum', 4 => 'sum', 5 => 'sum', 6 => 'sum'],
+                    ? [2 => 'sum', 3 => 'sum', 4 => 'sum', 6 => 'sum']
+                    : [2 => 'sum', 3 => 'sum', 4 => 'sum', 5 => 'sum', 6 => 'sum', 7 => 'sum', 8 => 'sum'],
                 ['grand' => true]
             );
         }

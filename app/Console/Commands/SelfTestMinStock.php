@@ -76,7 +76,8 @@ class SelfTestMinStock extends Command
 
         $oldCap = config('min_stock.spike_cap');
         $oldBasis = config('min_stock.basis');
-        config(['min_stock.basis' => 'receipts', 'min_stock.spike_cap' => 0]); // guard dites di F18
+        $oldFormula = config('min_stock.formula');
+        config(['min_stock.basis' => 'receipts', 'min_stock.spike_cap' => 0, 'min_stock.formula' => 'average']); // Tahap G
 
         foreach ($scenarios as $code => $method) {
             if ($only !== '' && $only !== $code) {
@@ -93,7 +94,7 @@ class SelfTestMinStock extends Command
             }
         }
 
-        config(['min_stock.basis' => $oldBasis, 'min_stock.spike_cap' => $oldCap]);
+        config(['min_stock.basis' => $oldBasis, 'min_stock.spike_cap' => $oldCap, 'min_stock.formula' => $oldFormula]);
 
         $this->line('');
         $this->line("Lolos: {$this->pass} | Gagal: {$this->fail}");
@@ -224,8 +225,8 @@ class SelfTestMinStock extends Command
 
         $r = $this->calc->forOutlet($this->o1, [$a, $b], $this->asOf);
         $this->eq($c, 'Masuk pertama Maret -> insufficient, min 0', [$r[$a]['source'], $r[$a]['min_dasar']], ['insufficient', 0]);
-        // 30/3 = 10 per bulan, 2 dokumen di jendela?? hanya 1 (Feb) -> frekuensi 1 -> faktor 2,5 -> 25
-        $this->eq($c, 'Masuk pertama Des 2023 -> auto, min 25 (10 x 2,5)', [$r[$b]['source'], $r[$b]['min_dasar']], ['auto', 25]);
+        // Tahap G: 30 masuk di jendela / 3 = 10 (tanpa faktor).
+        $this->eq($c, 'Masuk pertama Des 2023 -> auto, min 10 (30 / 3)', [$r[$b]['source'], $r[$b]['min_dasar']], ['auto', 10]);
     }
 
     private function f12(string $c): void
@@ -252,7 +253,8 @@ class SelfTestMinStock extends Command
         }
         $this->eq($c, '1 DO + 2 POUT = 3 kejadian', $this->events($this->o1), 3);
         $r = $this->calc->forOutlet($this->o1, [$a], $this->asOf)[$a];
-        $this->eq($c, '3 kejadian = 1/bulan -> faktor 2,5', [$r['frequency'], $r['factor']], [1, 2.5]);
+        // Tahap G: faktor tidak dipakai lagi, frekuensi tidak berpengaruh. 9 masuk / 3 = 3.
+        $this->eq($c, '3 kejadian -> tanpa faktor, min 3 (9 / 3)', [$r['frequency'], $r['factor'], $r['min_dasar']], [null, 1.0, 3]);
 
         // tambah 6 DO lagi -> 9 kejadian = 3/bulan -> faktor 1,25
         for ($i = 0; $i < 6; $i++) {
@@ -261,7 +263,8 @@ class SelfTestMinStock extends Command
         }
         $this->eq($c, '9 kejadian', $this->events($this->o1), 9);
         $r = $this->calc->forOutlet($this->o1, [$a], $this->asOf)[$a];
-        $this->eq($c, '9 kejadian = 3/bulan -> faktor 1,25', [$r['frequency'], $r['factor']], [3, 1.25]);
+        // 15 masuk / 3 = 5, jumlah kejadian tidak mengubah hasil.
+        $this->eq($c, '9 kejadian -> tanpa faktor, min 5 (15 / 3)', [$r['frequency'], $r['factor'], $r['min_dasar']], [null, 1.0, 5]);
     }
 
     private function f14(string $c): void

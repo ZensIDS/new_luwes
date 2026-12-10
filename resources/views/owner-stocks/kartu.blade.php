@@ -130,36 +130,30 @@
                                         <th>No</th>
                                         <th>Tanggal</th>
                                         <th>Outlet</th>
-                                        <th>Batch</th>
                                         <th>Tipe</th>
                                         <th>Stok Awal</th>
                                         <th>Masuk</th>
                                         <th>Keluar</th>
                                         <th>Stok Akhir</th>
-                                        <th>HPP (Rp)</th>
-                                        <th>Nilai Persediaan</th>
                                         <th>Keterangan</th>
                                     </tr>
                                 </thead>
                                 <tbody id="card-rows">
-                                    <tr><td colspan="12" class="text-center">Pilih produk untuk menampilkan data.</td></tr>
+                                    <tr><td colspan="9" class="text-center">Pilih produk untuk menampilkan data.</td></tr>
                                 </tbody>
                             </table>
                         </div>
 
                         <div id="productStockBreakdown" class="stock-breakdown" style="display:none;">
-                            <h4>Rincian Stok per Batch <small>(Produk: <span id="breakdownProductName">-</span>)</small></h4>
+                            <h4>Ringkasan Stok per Outlet <small>(Produk: <span id="breakdownProductName">-</span>)</small></h4>
                             <div class="table-responsive">
                                 <table class="table table-bordered table-condensed">
                                     <thead>
                                         <tr>
                                             <th>Outlet</th>
-                                            <th>Batch</th>
-                                            <th>Serial</th>
-                                            <th>Expired</th>
-                                            <th>Supplier</th>
-                                            <th class="text-right">HPP</th>
-                                            <th class="text-right">Saldo</th>
+                                            <th class="text-right">Stok Fisik</th>
+                                            <th class="text-right">Saldo Kartu</th>
+                                            <th class="text-right">Selisih</th>
                                         </tr>
                                     </thead>
                                     <tbody id="breakdownBody"></tbody>
@@ -167,7 +161,8 @@
                                 </table>
                             </div>
                             <p class="text-muted" style="font-size:12px;">
-                                <b>Saldo</b> = stok toko real saat ini (sama dengan menu Stock Toko), bukan hasil hitungan log pergerakan.
+                                <b>Stok Fisik</b> = stok toko saat ini (sama dengan menu Stock Toko). <b>Saldo Kartu</b> = total Masuk &minus; Keluar yang tercatat.
+                                Selisih &ne; 0 berarti ada perubahan stok yang tidak tercatat di kartu.
                             </p>
                         </div>
                     </div>
@@ -214,7 +209,7 @@
 
             function resetTable(message) {
                 destroyTable();
-                $('#card-rows').html('<tr><td colspan="12" class="text-center">' + escapeHtml(message) + '</td></tr>');
+                $('#card-rows').html('<tr><td colspan="9" class="text-center">' + escapeHtml(message) + '</td></tr>');
             }
 
             function clearResult() {
@@ -252,7 +247,7 @@
                 });
 
                 if (!rows.length) {
-                    $('#card-rows').html('<tr><td colspan="12" class="text-center">Tidak ada pergerakan untuk filter ini.</td></tr>');
+                    $('#card-rows').html('<tr><td colspan="9" class="text-center">Tidak ada pergerakan untuk filter ini.</td></tr>');
                     return;
                 }
 
@@ -266,7 +261,6 @@
                         { data: 'no', orderable: false, searchable: false },
                         { data: 'tanggal', render: function (data) { return escapeHtml(data || '-'); } },
                         { data: 'outlet', render: function (data) { return escapeHtml(data || '-'); } },
-                        { data: 'batch', render: function (data) { return '<span class="label label-default">' + escapeHtml(data || '-') + '</span>'; } },
                         { data: 'type', render: function (data, type, row) {
                             return row.is_return ? '<span class="label label-warning">Return</span>' : escapeHtml(data || '-');
                         } },
@@ -274,19 +268,17 @@
                         { data: 'masuk', className: 'text-right', render: function (data) { return qtyDisplay(data); } },
                         { data: 'keluar', className: 'text-right', render: function (data) { return qtyDisplay(data); } },
                         { data: 'stok_akhir', className: 'text-right', render: function (data) { return '<strong>' + qtyDisplay(data) + '</strong>'; } },
-                        { data: 'harga', className: 'text-right', render: function (data) { return formatRupiah(data); } },
-                        { data: 'nilai', className: 'text-right', render: function (data) { return '<strong>' + formatRupiah(data) + '</strong>'; } },
                         { data: 'keterangan', render: function (data) { return '<small>' + escapeHtml(data || '-') + '</small>'; } }
                     ]
                 });
             }
 
             function renderSummary(response) {
-                var summary = response.product_summary || { total_qty: 0, breakdown: [] };
+                var summary = response.product_summary || { total_qty: 0, outlets: [] };
                 var product = response.product || {};
                 var unit = product.satuan || 'unit';
 
-                $('#card-summary').html('<strong>' + escapeHtml(product.name) + '</strong>: ' + qtyDisplay(summary.total_qty) + ' ' + escapeHtml(unit) + ' tersedia &middot; ' + (summary.batch_count || 0) + ' batch').show();
+                $('#card-summary').html('<strong>' + escapeHtml(product.name) + '</strong>: ' + qtyDisplay(summary.total_qty) + ' ' + escapeHtml(unit) + ' tersedia').show();
                 $('#displayProduct').text(product.name || '-');
                 $('#displayCode').text(product.code || '-');
                 $('#displaySupplier').text(product.suppliers || '-');
@@ -297,33 +289,31 @@
                 var $body = $('#breakdownBody').empty();
                 var $foot = $('#breakdownFoot').empty();
 
-                if (!summary.breakdown || !summary.breakdown.length) {
-                    $body.html('<tr><td colspan="7" class="text-center">Tidak ada batch.</td></tr>');
+                function selisihCell(val) {
+                    val = Number(val || 0);
+                    return '<td class="text-right' + (val === 0 ? '' : ' text-danger') + '"><strong>' + (val > 0 ? '+' : '') + qtyDisplay(val) + '</strong></td>';
+                }
+                var outlets = summary.outlets || [];
+                if (!outlets.length) {
+                    $body.html('<tr><td colspan="4" class="text-center">Tidak ada stok.</td></tr>');
                 } else {
-                    var html = summary.breakdown.map(function (item) {
+                    $body.html(outlets.map(function (item) {
                         return '<tr>' +
                             '<td>' + escapeHtml(item.outlet || '-') + '</td>' +
-                            '<td>' + escapeHtml(item.batch || '-') + '</td>' +
-                            '<td>' + escapeHtml(item.serial_number || '-') + '</td>' +
-                            '<td>' + escapeHtml(item.expired_at || '-') + '</td>' +
-                            '<td>' + escapeHtml(item.supplier || '-') + '</td>' +
-                            '<td class="text-right">' + formatRupiah(item.hpp) + '</td>' +
                             '<td class="text-right">' + qtyDisplay(item.qty) + '</td>' +
+                            '<td class="text-right">' + qtyDisplay(item.saldo_kartu) + '</td>' +
+                            selisihCell(item.selisih) +
                             '</tr>';
-                    }).join('');
-                    $body.html(html);
-
-                    $foot.html(
-                        '<tr>' +
-                        '<th colspan="6" class="text-right">TOTAL STOK TOKO (SEMUA BATCH)</th>' +
-                        '<th class="text-right">' + qtyDisplay(summary.total_qty) + '</th>' +
-                        '</tr>' +
-                        '<tr>' +
-                        '<th colspan="6" class="text-right">TOTAL NILAI PERSEDIAAN</th>' +
-                        '<th class="text-right">' + formatRupiah(summary.total_nilai) + '</th>' +
-                        '</tr>'
-                    );
+                    }).join(''));
                 }
+                $foot.html(
+                    '<tr><th class="text-right">TOTAL</th>' +
+                    '<th class="text-right">' + qtyDisplay(summary.total_qty) + '</th>' +
+                    '<th class="text-right">' + qtyDisplay(summary.total_saldo_kartu) + '</th>' +
+                    selisihCell(summary.total_selisih).replace('<td', '<th').replace('</td>', '</th>') + '</tr>' +
+                    '<tr><th colspan="3" class="text-right">TOTAL NILAI PERSEDIAAN (Rp)</th>' +
+                    '<th class="text-right">' + formatRupiah(summary.total_nilai) + '</th></tr>'
+                );
                 $('#productStockBreakdown').show();
             }
 
