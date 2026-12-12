@@ -5,6 +5,7 @@ namespace App\Exports\LaporanToko;
 use Illuminate\Support\Facades\Storage;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\RichText\RichText;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
@@ -539,7 +540,7 @@ final class SheetWriter
 
         if ($this->dataCount === 0 && $this->row === $this->firstData) {
             $this->str('A'.$this->row, 'Tidak ada data pada periode / filter yang dipilih.');
-            $this->post[] = ['A'.$this->row, ['alignment' => ['horizontal' => Alignment::HORIZONTAL_LEFT]]];
+            $this->post[] = ['A'.$this->row, ['alignment' => ['horizontal' => Alignment::HORIZONTAL_LEFT, 'wrapText' => false]]];
             $this->style('A'.$this->row, ['font' => $this->font(['italic' => true, 'color' => Theme::MUTED])]);
             $this->row++;
         }
@@ -636,7 +637,8 @@ final class SheetWriter
             );
         }
 
-        $this->sheet->setSelectedCell('A1');
+        // Sheet yang di-freeze memilih sel data pertama supaya layar tidak melompat ke kop.
+        $this->sheet->setSelectedCell($this->multi ? 'A1' : 'A'.($h + 1));
     }
 
     /** Mode banyak tabel: style ulang header susulan, judul tiap tabel, dan border per tabel (jeda tanpa garis). */
@@ -734,31 +736,16 @@ final class SheetWriter
     }
 
     /**
-     * Freeze pane di bawah header. Pola toko (K6): bila kop+info+header terlalu tinggi,
-     * hanya baris header yang dibekukan (layar digulir sampai header di paling atas).
+     * Freeze pane: HANYA baris header tabel (beserta baris grup bila ada) yang dibekukan.
+     * Layar dibuka dengan header di baris paling atas; kop dan info tetap tercetak, dan bisa
+     * dilihat di layar lewat View > Unfreeze Panes. Perbaikan XML-nya ada di HeaderFreezeXlsx.
      */
     private function freeze(int $h): void
     {
-        if (! $this->toko) {
-            $this->sheet->freezePane('A'.($h + 1));
-
-            return;
-        }
-
-        $height = 0.0;
-        for ($r = 1; $r <= $h; $r++) {
-            $rh = $this->sheet->getRowDimension($r)->getRowHeight();
-            $height += $rh > 0 ? $rh : 24;
-        }
-
-        if ($height > Theme::TOKO_FREEZE_MAX && method_exists($this->sheet, 'setTopLeftCell')) {
-            $this->sheet->setTopLeftCell('A'.$h);
-            $this->sheet->freezePane('A'.($h + 1), 'A'.($h + 1));
-
-            return;
-        }
-
         $this->sheet->freezePane('A'.($h + 1));
+
+        HeaderFreezeXlsx::mark($this->sheet, $this->groupRow ?? $h, $h);
+        IOFactory::registerWriter('Xlsx', HeaderFreezeXlsx::class);
     }
 
     // ── internal ────────────────────────────────────────────────────────────

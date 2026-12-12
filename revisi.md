@@ -1,162 +1,100 @@
-# Todolist Revisi: Charge, Voucher, Kartu Stok, Penerimaan, Opname, Min Stok
+# Todolist: Kresek (Kantong Plastik) Masuk Laporan Penjualan
 
-Status: Tahap A, B, C, D (D1-D6) sudah dikirim (menunggu tes, D7 cocokkan angka). Tahap E (E1-E6) dikirim, menunggu tes. Tahap F (F1-F6) dikirim, menunggu tes F7. Tahap G (G1-G6) dikirim tanpa perlu mengubah config/min_stock.php; menunggu G7 (perbandingan). Tahap H (slip tutup kasir) dikirim (H1-H5, H7, H8 modal tutup kasir, H9 header outlet, H10 diganti H11 penataan dua blok), menunggu tes H6.
+## Latar belakang
 
-## Urutan pengerjaan
-A (bug) → B (opname) → C (voucher + charge) → D (laporan charge) → E (voucher per kategori) → F (kartu stok) → G (min stok) → H (slip tutup kasir)
+Keluhan kasir (Dwi, bagian laporan kasir): kantong plastik di struk tidak muncul pada rekap penjualan per nomor INV (contoh: INV-O2-K17-...), sehingga ada selisih antara nota fisik (struk) dan tarikan sistem.
 
----
-
-## A. Bug penerimaan: expired hilang saat satu barang dibatalkan
-**Penyebab:** `penerimaan.blade.php` memanggil `window.location.reload()` setelah Batalkan. Expired yang sudah diketik tetapi barisnya belum disimpan (belum dicentang) ikut hilang. Qty, SKU, dan data header yang belum disimpan juga berisiko sama.
-
-- [x] A1. Batalkan tidak me-reload halaman; hanya baris itu yang dikembalikan ke status belum diterima
-- [x] A2. Cadangan: simpan isian yang belum tersimpan di browser (localStorage), dipulihkan bila halaman ter-refresh, dihapus setelah berhasil disimpan
-- [x] A3. Perbaiki `(int) $stock->qty` pada proses batal (qty 1,25 kg bisa terpotong jadi 1)
-- [ ] A4. Tes: isi expired 10 baris, centang 2, batalkan 1; baris lain harus tetap utuh
-
-## B. Print template stock opname gudang
-File: `StockOpnameTemplateExport.php`
-- [x] B1. Stok 0: Expired diisi "-"
-- [x] B2. Stok 0: Stok Sistem diisi "-" (tanpa "0" dan tanpa "0 Karton")
-- [ ] B3. Konversi qty desimal: ditunda, masuk pekerjaan qty desimal
-
-## C. Voucher dan cashback dipotong setelah charge
-Sekarang: `(belanja - voucher - cashback + kresek) + charge dari sisa`
-Baru: `(belanja + kresek) + charge - voucher - cashback`
-
-Charge dihitung dari belanja (setelah promo) ditambah kresek, sebelum voucher dan cashback.
-
-Contoh belanja 100.000, charge 2%, voucher 20.000:
-- Sekarang: 80.000 + 1.600 = 81.600
-- Baru: 100.000 + 2.000 - 20.000 = **82.000**
-
-- [x] C1. `CashierSaleService.php`: charge dihitung dari total sebelum voucher dan cashback, kresek tetap kena charge
-- [x] C2. `PaymentModal.jsx` (dan komponen kasir pengirim total): rumus yang sama persis
-- [x] C3. Nota 58/80/faktur/A4 dan detail penjualan: urutan Belanja, Charge, Voucher/Cashback, Total Bayar
-- [x] C4. Transaksi lama tidak dihitung ulang
-- [ ] C5. Tes: tanpa voucher, voucher sebagian, voucher menutup seluruh belanja, cashback, kresek, non-charge
-
-## D. Pisahkan pendapatan dan charge
-Tampilan: **Total sebelum charge → Total charge → Total + charge**
-Charge diambil dari `penjualans.payment_fee_amount` (sudah tersimpan, tidak perlu migration).
-
-- [x] D1. Rincian sesi kasir (`CashierSession::breakdownFor`): tambah total charge, juga per metode bayar
-- [x] D2. Modal tutup kasir dan History Kasir
-- [x] D3. Slip tutup kasir
-- [x] D4. Laporan Penjualan Outlet (layar, Excel, PDF)
-- [x] D5. Laporan Kassa Harian
-- [x] D6. Export di menu Penjualan (termasuk per kasir dan per supplier, sesuai kebutuhan)
-- [ ] D7. Cocokkan angka antar laporan untuk tanggal yang sama
-  Catatan D: charge hanya dihitung tanpa filter kategori/brand. Bila nota diretur sebagian, charge tetap penuh (milik nota). Total + Charge di Kassa Harian = Total + Charge di Tutup Kasir (sebelum retur).
-
-## E. Filter per kategori dan Sell Out per Brand tanpa voucher/cashback
-**Temuan:** di Penjualan Outlet, voucher/cashback dibagi proporsional ke tiap barang dan masuk ke kolom Rafaksi. Saat difilter kategori, muncul potongan pecahan yang janggal.
-
-- [x] E1. Penjualan Outlet saat difilter: voucher tidak dipotong, tidak masuk Rafaksi, "Total Voucher" disembunyikan
-- [x] E2. Kassa Harian saat difilter: sama
-- [x] E3. Charge juga disembunyikan saat difilter (charge milik satu nota, bukan per barang)
-- [x] E4. Sell Out per Brand: voucher dan cashback tidak dipotong, tidak ditampilkan
-- [x] E5. Beri keterangan "Belum dikurangi voucher" pada laporan yang difilter
-- [x] E6. Tanpa filter: voucher tetap tampil seperti biasa
-  Catatan E: keterangan berbunyi "Belum dikurangi voucher/cashback dan charge" (info header Excel, PDF, Kassa Harian). Rafaksi saat difilter hanya berisi promo otomatis.
-
-## F. Kartu stok total (tanpa SKU)
-Sekarang saldo berjalan dihitung per SKU/batch, sehingga angkanya melompat-lompat.
-
-- [x] F1. `KartuStokBuilder.php`: satu saldo berjalan per produk, urut waktu
-- [x] F2. Gabungkan baris dari satu transaksi yang terpecah ke beberapa batch
-- [x] F3. Hapus kolom SKU dan tabel rincian per SKU di layar, Excel, dan PDF
-- [x] F4. Kartu stok toko (`OwnerKartuStokBuilder.php`): saldo total per produk per outlet, tanpa kolom Batch dan tabel rincian batch (saat "semua outlet", outlet tetap ditampilkan)
-- [x] F5. Hapus kolom Harga Satuan/HPP per baris; total nilai persediaan (jumlah qty x harga beli tiap batch) ditampilkan di bawah
-- [x] F6. Hapus juga Nilai Persediaan per baris, karena tidak bisa dihitung tanpa harga per batch
-- [ ] F7. Cek total saldo = stok fisik; selisih tetap ditampilkan sebagai satu angka
-  Catatan F: baris digabung bila referensi transaksi sama dan di menit yang sama; penanda "SKU: ..." dibuang dari keterangan. Kartu stok toko tidak punya export Excel/PDF, jadi hanya layar yang diubah; ringkasan per outlet (stok fisik, saldo kartu, selisih) menggantikan rincian batch.
-
-## G. Min stok = rata-rata pengiriman 3 bulan
-Baru: `min stok = bulatkan ke atas (total masuk toko 3 bulan / 3)`
-
-- [x] G1. `MinimumStockCalculator.php`: hapus faktor dan frekuensi dari rumus
-- [x] G2. Hapus kolom PO/bulan dan Faktor di layar, Excel, dan PDF Minimal Stock
-- [x] G3. Sesuaikan command `SelfTestMinStock` dan `CompareMinStockBasis`
-- [x] G4. Sumber tetap DO + belanja langsung (POUT)
-- [x] G5. Pemotong lonjakan dimatikan
-- [x] G6. Penyesuaian persen manual dan syarat data 3 bulan tetap dipakai
-- [ ] G7. Bandingkan hasil lama dan baru sebelum dipakai: `php artisan min-stock:compare-basis` + `--csv`
-  Catatan G: rumus diatur key opsional `min_stock.formula` (default average). Untuk rollback cukup tambah `'formula' => env('MIN_STOCK_FORMULA', 'average')` di config/min_stock.php lalu set MIN_STOCK_FORMULA=factor. Pemotong lonjakan otomatis mati pada rumus average walau spike_cap di config masih 2. Basis sales (rollback lama) tetap memakai faktor. Excel Minimal Stock memang sudah tanpa kolom faktor; PDF yang lama (masih ada kolom PO/Bln dan Faktor) diganti memakai tampilan yang sama.
-
-**Dampak:** produk di outlet dengan frekuensi kirim 1x/bulan (faktor 2,5) min stoknya turun 60%. Yang 4x/bulan (faktor 0,625) naik 60%.
-
----
-
-## H. Print slip tutup kasir: charge dipisah dari pendapatan
-File: `CashierSlipController.php` (method `close`), data dari `CashierSession::breakdownFor()` (sudah ada `charge` per metode bayar sejak D1).
-
-Tambahan di slip:
-- Total Charge: jumlah `payment_fee_amount` semua nota paid di sesi itu
-- Total Komputer: total pendapatan SEBELUM charge, gabungan semua metode bayar (= sales_before_charge)
-- Tiap metode bayar ditampilkan TANPA charge (total metode - charge metode)
-- Tunai Komputer: tetap ada (expected_cash, rumus tidak berubah)
-
-- [x] H1. Rincian per metode bayar di slip memakai nilai tanpa charge
-- [x] H2. Tambah baris Total Komputer (jumlah semua metode tanpa charge)
-- [x] H3. Tambah baris Total Charge
-- [x] H4. Tunai Komputer tampil dua kali: sebelum BON dan sesudah BON (rumus sesudah BON = expected_cash, tidak berubah)
-- [x] H5. Bagian PENJUALAN dari D3 (Sebelum charge, Charge, Total + charge) diganti susunan baru ini agar tidak dobel
-- [x] H8. Modal Tutup kasir (`outlets/show.blade.php` + `cashier/_breakdown.blade.php`) disesuaikan dengan slip: baris akhir jadi "Tunai Komputer (stlh BON)"; kotak Total sebelum charge/Total charge/Total + charge diganti kotak Penjualan (tanpa charge): Tunai Komputer (sblm BON), ATM/QRIS, Total Penjualan, Total Charge. History Kasir tidak berubah.
-- [x] H9. Header ringkasan halaman outlet (`outlets/show.blade.php`): "Non-tunai" memakai `non_cash_before_charge` (tanpa charge), sama dengan slip dan modal.
-- [x] H10. Total Penjualan di slip dan modal = Tunai Komputer (sblm BON, sudah memuat kas masuk dan dikurangi uang kembali retur) + ATM/QRIS + Voucher (baris sendiri). Rumus: TOTAL KOMPUTER - Total Penjualan = Selisih. Total Penjualan tidak lagi sama dengan total History Kasir bila ada retur/kas masuk/voucher.
-- [x] H11. Penataan ulang (pilihan user, dua blok): slip = PENJUALAN (Tunai, ATM/QRIS, Total Penjualan = Tunai + ATM/QRIS, lalu Voucher dan Charge tanpa tulisan "info" dan tidak ikut total) + CEK UANG TUNAI (Tunai Komputer, BON, Seharusnya ada, Uang fisik, SELISIH). Blok atas lama dan TOTAL KOMPUTER dihapus. Modal Tutup kasir disamakan (kotak Penjualan + baris "Seharusnya ada"). Menggantikan H10 (voucher tidak lagi ikut Total Penjualan).
-- [ ] H6. Tes: sesi tanpa charge, sesi dengan charge non-tunai saja, sesi dengan charge di beberapa metode; angka Total Komputer + Total Charge = total semua metode di History Kasir
-
-Keputusan H (dari user):
-- H-K1. Nama baris metode bayar tetap seperti sekarang ("ATM/QRIS (n)"), hanya nominalnya dihitung tanpa charge.
-- H-K2. ATM/QRIS di bagian atas (ikut TOTAL pencocokan) TANPA charge.
-- H-K3. Tampilan tetap seperti sekarang, ditambah: Tunai Komputer sebelum BON, Tunai Komputer sesudah BON, Total Komputer (semua penjualan sebelum charge), Total Charge.
-- H-K4. Tunai tidak pernah kena charge.
-
-- H-K6. Judul "TUNAI" dihapus.
-- H-K7. Baris "TOTAL" diganti "TOTAL KOMPUTER" (nama bentrok dengan Total Komputer di bagian PENJUALAN, lihat H-K8).
-- H-K9. Semua angka di slip bersih tanpa charge; charge hanya muncul di satu baris "Total Charge".
-
-Rancangan slip (contoh angka slip 22/11/2026 kassa1):
-```
-BON                            12.000.000
-ATM/QRIS (20)                   3.415.429   <- tanpa charge
-Voucher 1 lbr                       2.000
-Uang fisik                 Rp   1.910.000
----------------------------------------
-PENJUALAN
-Tunai Komputer (sblm BON)      14.020.285
-ATM/QRIS                        3.415.429
-Total Komputer             Rp  17.486.014   <- tunggu H-K5
-Total Charge                       12.636   <- satu-satunya angka charge
----------------------------------------
-TOTAL KOMPUTER             Rp  17.327.429   <- BON + ATM/QRIS + Voucher + Uang fisik (tunggu H-K8)
-Tunai Komputer (stlh BON)  Rp   2.020.285
----------------------------------------
-Selisih                          -110.285   <- Uang fisik - Tunai Komputer, sudah tanpa charge
-```
-
-Pengecekan selisih: Selisih = Uang fisik - Tunai Komputer (expected_cash). Tunai Komputer hanya berisi penjualan tunai + kas masuk - BON - uang kembali retur. Tunai tidak pernah kena charge, jadi selisih sudah bersih. Pengaman tambahan saat dikerjakan:
-- [x] H7. cashSales() dijumlah dari (grand_total - payment_fee_amount) agar tetap bersih walau suatu saat ada metode "tunai" yang diberi charge (untuk data sekarang hasilnya sama persis)
-
-Masih perlu jawaban:
-- [x] H-K5 (diputuskan user: Total Penjualan sudah dikurangi retur, voucher satu baris sendiri, selisih TOTAL KOMPUTER vs Total Penjualan hanya dari uang fisik; lihat H10). Total Komputer di PENJUALAN: A = total penjualan tanpa charge (17.486.014, sama dengan History Kasir) atau B = Tunai sblm BON + ATM/QRIS (17.435.714, pas bila dijumlah di slip). Selisih 50.300 = uang kembali retur / kas masuk.
-- [x] H-K8 (selesai lewat H11: tidak ada lagi dua baris Total Komputer). Dua baris bernama Total Komputer (di PENJUALAN dan pengganti TOTAL). Baris PENJUALAN diganti nama apa? Usulan: "Total Penjualan".
-
-Catatan H (dikerjakan): `CashierSlipController::close` ATM/QRIS dijumlah dari `before_charge`; bagian PENJUALAN diganti: Tunai Komputer (sblm BON = expected_cash + BON), ATM/QRIS, Total Penjualan (= sales_before_charge, opsi A), Total Charge (hanya tampil bila > 0). Judul TUNAI dihapus, TOTAL jadi TOTAL KOMPUTER, Tunai Komputer (stlh BON) = expected_cash. H7: `CashierSession::summary()` cashSales dikurangi payment_fee_amount (hasil sama untuk data sekarang). Bila memilih opsi B di H-K5 atau nama lain di H-K8, cukup ubah satu baris di $salesRows.
+Permintaan:
+1. Kresek masuk penjualan, dan item serta nominalnya per INV sama dengan struk.
+2. Kresek punya "kategori/departemen" sendiri, supaya tarikan per departemen tetap bisa (termasuk khusus kresek).
+3. Jika sebuah INV dipanggil, item dan nominal di sistem sama dengan yang tercetak di struk.
 
 ## Keputusan
-1. Cashback sama dengan voucher: dipotong setelah charge.
-2. Kresek tetap kena charge.
-3. Filter kategori menampilkan nilai sebelum voucher, diberi keterangan.
-4. Sell Out per Brand juga tanpa voucher.
-5. Kartu stok toko ikut diubah.
-6. Kolom harga per baris dihapus, total nilai persediaan di bawah.
-7. Pengiriman ke toko = DO + POUT.
-8. Penyesuaian manual dan syarat 3 bulan tetap; pemotong lonjakan dimatikan.
-9. Stock opname: template Excel dulu (PDF tidak diubah).
 
-## Catatan
-Tahap G tidak memerlukan perubahan `config/min_stock.php` (key `formula` opsional).
+- Kresek TIDAK dijadikan kategori baru di master (`categories`). Data kresek sudah terpisah di `penjualan_kreseks` (snapshot nama, harga, qty, subtotal) dan `penjualans.kresek_total`, jadi dimanfaatkan apa adanya.
+- "Kantong Plastik" menjadi kategori VIRTUAL, hanya ada di laporan dan filter (tanpa migrasi, tanpa perubahan kasir).
+- Nama opsi di filter: **Kantong Plastik**.
+- Kresek tidak ikut voucher, promo, rafaksi (sesuai `CashierSaleService`), supaya angkanya sama dengan struk.
+- Kresek disembunyikan pada Sell Out per Brand dan filter brand (bukan barang brand), konsisten dengan `penjualan/_detail.blade.php`.
+- Nota lama otomatis terkoreksi di laporan karena datanya sudah ada di `penjualan_kreseks`.
+
+## Temuan analisis (acuan kode)
+
+- `OutletLaporanService::sales()` hanya membaca `$sale->items`; `kreseks` tidak pernah dibaca, jadi total per INV kurang sebesar kresek.
+- `saleRow()` membutuhkan `Product`; kresek bukan produk, sehingga perlu baris khusus.
+- Filter kategori: `categoryIdsFromRequest()` hanya menerima ID integer > 0, jadi opsi virtual TIDAK bisa lewat `category_ids[]`; perlu parameter terpisah.
+- Query filter kategori memakai `whereHas('items.product', ...)`; nota yang hanya berisi kresek akan terbuang.
+- `categorySalesBySession()` (dipakai `KassaHarianExport`) juga hanya membaca barang.
+- `ReportMeta::categoryLabel()` dan view export (`exports/outlet/penjualan`, `exports/pdf/outlet/penjualan`) menampilkan label kategori dari ID saja.
+- Export lama (`laporan-penjualan`, `-kasir`, `-supplier`) sudah punya kolom Kresek; hanya perlu dicek konsistensinya.
+
+---
+
+## Tahap A: Fondasi (konstanta + helper)
+
+- [x] A1. Tambah konstanta bersama, mis. `OutletLaporanService::KRESEK_KEY = 'kresek'` dan label `Kantong Plastik`.
+- [x] A2. Tambah helper `includeKresekFromRequest(Request): bool` untuk membaca parameter baru `include_kresek=1`.
+- [x] A3. Tambah helper `kresekRows(Penjualan $sale): array` yang mengubah `$sale->kreseks` menjadi baris laporan (barcode `-`, produk = nama kresek, qty, unit_price, rafaksi 0, subtotal).
+- [x] A4. Tentukan aturan filter dalam satu tempat:
+  - Tanpa filter kategori: kresek ikut.
+  - Hanya kategori barang dipilih: kresek tidak ikut.
+  - "Kantong Plastik" dipilih bersama kategori barang: dua-duanya ikut.
+  - "Kantong Plastik" dipilih sendirian: hanya kresek.
+  - Filter brand aktif: kresek tidak ikut.
+
+## Tahap B: Rekap penjualan per INV (`sales()`)
+
+- [x] B1. Eager load `kreseks` pada query `sales()`.
+- [x] B2. Ubah kondisi query kategori: `whereHas('items.product', ...)` dipadukan `orWhereHas('kreseks')` bila opsi Kantong Plastik dipilih, supaya nota yang hanya berisi kresek tidak terbuang.
+- [x] B3. Di loop per nota, tambahkan baris kresek (sesuai aturan A4) dan tambahkan subtotalnya ke `$saleTotal`.
+- [x] B4. Pastikan pengecekan "semua barang diretur, nota tidak dihitung" (`$rows->count() === $rowsBefore`) tidak salah memperlakukan nota yang berisi kresek.
+- [x] B5. Pastikan `payment_fee_amount` (charge) dan total transaksi per metode bayar tetap sinkron setelah kresek masuk, dan tidak ada hitungan ganda.
+- [x] B6. Cek apakah cashback/voucher nota memengaruhi `total` per INV; selisih dengan `grand_total` struk harus 0 (verifikasi di Tahap F).
+- [x] B7. Pastikan `type` baris kresek jelas (mis. "Penjualan") dan baris retur tidak mencoba mencocokkan kresek.
+
+## Tahap C: Filter kategori di UI laporan
+
+- [x] C1. Tambah opsi "Kantong Plastik" di dropdown kategori (`laporan/partials/_modal.blade.php`), dengan nilai khusus yang dikirim sebagai `include_kresek=1`, bukan sebagai `category_ids[]`.
+- [x] C2. Sesuaikan `_script.blade.php` (`collectParams`, `categoryMissing`, "Pilih semua", penghitung "n dipilih") agar opsi ini dihitung sebagai pilihan sah.
+- [x] C3. Pastikan modal tetap valid bila hanya "Kantong Plastik" yang dipilih.
+
+## Tahap D: Kassa Harian
+
+- [x] D1. `categorySalesBySession()`: bila filter Kantong Plastik aktif, tambahkan `kresek_total` per nota ke total sesi dan metode bayar yang benar.
+- [x] D2. Pada nota yang hanya berisi kresek, pastikan tetap terhitung saat filter kategori aktif.
+- [x] D3. Kassa Harian tanpa filter: verifikasi total uang tetap benar (memakai `grand_total` yang sudah memuat kresek) dan tidak berubah.
+- [x] D4. Perbarui kalimat keterangan "Belum dikurangi voucher/cashback dan charge" bila perlu.
+
+## Tahap E: Export Excel/PDF dan label
+
+- [x] E1. `ReportMeta::categoryLabel()`: tampilkan "Kantong Plastik" pada info filter bila dipilih (digabung dengan nama kategori lain).
+- [x] E2. `exports/outlet/penjualan.blade.php` dan `exports/pdf/outlet/penjualan.blade.php`: judul/periode ikut menampilkan "Kantong Plastik".
+- [x] E3. `OutletPenjualanSheet`, `OutletPenjualanRekapSheet`: pastikan baris kresek tampil, total rekap dan total per metode bayar ikut benar.
+- [x] E4. Sell Out per Brand (Harian/Invoice/Produk): pastikan kresek TIDAK muncul.
+- [x] E5. Cek tiga export lama (`laporan-penjualan`, `-kasir`, `-supplier`): kolom Kresek sudah konsisten dengan rekap baru.
+
+## Tahap F: Verifikasi dengan data nyata
+
+- [ ] F1. Ambil acak 5 INV dari outlet O2/K17 yang ada kreseknya, bandingkan: item dan nominal di struk (`print.blade.php`), halaman detail `/penjualan`, dan rekap Laporan Toko. Ketiganya harus sama.
+- [ ] F2. Tarik laporan per tanggal tanpa filter: total sama dengan Kassa Harian.
+- [ ] F3. Tarik laporan filter "Kantong Plastik" saja: hasilnya hanya kresek, jumlahnya sama dengan jumlah `penjualan_kreseks` pada periode itu.
+- [ ] F4. Tarik laporan filter satu kategori barang: kresek tidak ikut, angka tidak berubah dari sebelumnya.
+- [ ] F5. Uji nota dibatalkan (kresek soft-delete) dan nota dengan retur: kresek tidak terhitung dua kali atau tertinggal.
+- [ ] F6. Uji nota yang memakai voucher/cashback dan charge: total INV tetap cocok dengan struk.
+- [ ] F7. Konfirmasi hasil ke Dwi (bagian laporan kasir) memakai INV contoh yang sama dengan keluhannya.
+
+---
+
+## Tambahan: total Kantong Plastik di laporan
+
+- [x] G1. Rekap Penjualan Outlet (Excel baru, view Excel lama, PDF): baris "Total Kantong Plastik (sudah termasuk di total)" dari `summary['total_kresek']` di `sales()`.
+- [x] G2. Kassa Harian: kolom "Kantong Plastik" per sesi (setelah Total + Charge), total di baris TOTAL, plus keterangan di info laporan. Nilainya sudah termasuk di Penjualan Tunai/Non Tunai (bukan tambahan); diisi "-" bila difilter kategori barang tanpa Kantong Plastik.
+- [ ] G3. Uji: kolom Kantong Plastik Kassa Harian = jumlah kresek sesi itu; Rekap Penjualan Outlet = jumlah baris kresek pada detail.
+
+---
+
+## Catatan pengerjaan
+
+- Dikerjakan bertahap: A dulu, lalu B, dan seterusnya. Setiap tahap selesai, centang dan laporkan sebelum lanjut.
+- Tidak ada migrasi database pada todolist ini.
+- Risiko utama: kategori virtual harus ditambal di tiap tempat yang memakai `category_ids`; daftar tempatnya ada di bagian Temuan analisis. Laporan baru di masa depan wajib memakai helper A1 sampai A3.

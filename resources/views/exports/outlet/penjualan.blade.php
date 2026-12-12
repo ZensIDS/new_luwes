@@ -1,6 +1,6 @@
 <table>
     <thead>
-        <tr><th colspan="12">LAPORAN PENJUALAN OUTLET@if (!empty($category_ids)) - Kategori: {{ \App\Models\Category::whereIn('id', $category_ids)->orderBy('name')->pluck('name')->implode(', ') }}@endif</th></tr>
+        <tr><th colspan="12">LAPORAN PENJUALAN OUTLET@if (!empty($category_ids) || !empty($include_kresek)) - Kategori: {{ \App\Services\OutletLaporanService::categoryLabelFor($category_ids ?? [], (bool) ($include_kresek ?? false)) }}@endif</th></tr>
         <tr>
             <th>Tanggal</th><th>Invoice</th><th>Outlet</th><th>Kasir</th><th>Jenis</th>
             <th>Barcode</th><th>Produk</th><th>Qty</th><th>Harga Satuan</th>
@@ -35,6 +35,9 @@
         @foreach ($paymentMethods as $method => $amount)
             <tr><td>{{ $method }}</td><td>{{ $amount }}</td></tr>
         @endforeach
+        @if (($summary['total_kresek'] ?? null) !== null)
+            <tr><td>Total Kantong Plastik (sudah termasuk di total)</td><td>{{ $summary['total_kresek'] }}</td></tr>
+        @endif
         @if (empty($summary['category_filtered']))
             <tr><td>Bon</td><td>{{ $summary['bon'] }}</td></tr>
         @endif

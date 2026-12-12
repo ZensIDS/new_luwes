@@ -202,11 +202,15 @@ final class ReportMeta
     private static function categoryLabel(Request $request): string
     {
         $ids = OutletLaporanService::categoryIdsFromRequest($request);
-        if ($ids === []) {
+        $kresek = OutletLaporanService::includeKresekFromRequest($request);
+        if ($ids === [] && ! $kresek) {
             return 'Semua Kategori';
         }
 
-        $names = Category::whereIn('id', $ids)->orderBy('name')->pluck('name')->all();
+        $names = $ids === [] ? [] : Category::whereIn('id', $ids)->orderBy('name')->pluck('name')->all();
+        if ($kresek) {
+            $names[] = OutletLaporanService::KRESEK_LABEL;
+        }
         if ($names === []) {
             return '-';
         }
