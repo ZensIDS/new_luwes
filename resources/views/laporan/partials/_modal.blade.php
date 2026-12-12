@@ -141,6 +141,10 @@
                                 @foreach (($categories ?? []) as $category)
                                     <option value="{{ $category->id }}">{{ $category->name }}</option>
                                 @endforeach
+                                @if (!empty($r['kresek']))
+                                    {{-- Kategori virtual (kresek bukan produk): dikirim sebagai include_kresek=1, bukan category_ids[]. --}}
+                                    <option value="{{ \App\Services\OutletLaporanService::KRESEK_KEY }}">{{ \App\Services\OutletLaporanService::KRESEK_LABEL }}</option>
+                                @endif
                             </select>
                             <span class="help-block" style="margin-bottom:0;">
                                 <a href="#" class="js-category-all">Pilih semua</a> &middot; <a href="#" class="js-category-none">Kosongkan</a>

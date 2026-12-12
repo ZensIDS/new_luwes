@@ -57,6 +57,9 @@ class OutletPenjualanRekapSheet extends BaseLaporanTokoExport
         $categoryFiltered = (bool) ($summary['category_filtered'] ?? false);
 
         $w->section($categoryFiltered ? 'Lainnya (Bon dan Setoran Akhir tidak ditampilkan: laporan difilter kategori)' : 'Lainnya');
+        if (($summary['total_kresek'] ?? null) !== null) {
+            $w->row(['Total Kantong Plastik (sudah termasuk di total)', (float) $summary['total_kresek']]);
+        }
         if (! $categoryFiltered) {
             $w->row(['Bon', (float) ($summary['bon'] ?? 0)]);
         }

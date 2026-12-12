@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\CashierDrawerEntry;
+use App\Models\Category;
 use App\Models\CashierSession;
 use App\Models\Outlet;
 use App\Models\OutletPrice;
@@ -10,6 +11,7 @@ use App\Models\OutletPurchase;
 use App\Models\OwnerStock;
 use App\Models\Penjualan;
 use App\Models\PenjualanItem;
+use App\Models\PenjualanKresek;
 use App\Models\Product;
 use App\Models\Promotion;
 use App\Models\RefundPenjualan;
@@ -22,6 +24,14 @@ use Illuminate\Support\Facades\DB;
 
 class OutletLaporanService
 {
+    /**
+     * Kresek (kantong plastik) bukan produk dan tidak punya kategori di master. Di laporan ia diperlakukan sebagai
+     * kategori VIRTUAL: dipilih lewat parameter `include_kresek=1` (bukan `category_ids[]`, yang hanya menerima ID angka).
+     */
+    public const KRESEK_KEY = 'kresek';
+
+    public const KRESEK_LABEL = 'Kantong Plastik';
+
     public function filters(Request $request): array
     {
         [$start, $end] = $this->dateRange($request);
@@ -33,6 +43,7 @@ class OutletLaporanService
             'promotion_id' => count($promotionIds) === 1 ? $promotionIds[0] : null,
             'promotion_ids' => $promotionIds,
             'category_ids' => self::categoryIdsFromRequest($request),
+            'include_kresek' => self::includeKresekFromRequest($request),
             'mulai' => $start->toDateString(),
             'selesai' => $end->toDateString(),
         ];
@@ -74,6 +85,62 @@ class OutletLaporanService
             array_map('intval', array_filter($raw, 'is_scalar')),
             fn ($id) => $id > 0
         )));
+    }
+
+    /** Opsi kategori virtual "Kantong Plastik" dipilih di filter (`include_kresek=1`). */
+    public static function includeKresekFromRequest(Request $request): bool
+    {
+        return filter_var($request->input('include_kresek', false), FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /** Nama kategori terpilih untuk judul laporan (nama kategori + "Kantong Plastik" bila dipilih); kosong = tanpa filter. */
+    public static function categoryLabelFor(array $categoryIds, bool $includeKresek): string
+    {
+        $names = $categoryIds === [] ? [] : Category::whereIn('id', $categoryIds)->orderBy('name')->pluck('name')->all();
+        if ($includeKresek) {
+            $names[] = self::KRESEK_LABEL;
+        }
+
+        return implode(', ', $names);
+    }
+
+    /**
+     * Apakah laporan sedang difilter kategori (kategori barang dan/atau Kantong Plastik).
+     *
+     * @param  int[]  $categoryIds
+     */
+    public static function categoryFilterActive(array $categoryIds, bool $includeKresek): bool
+    {
+        return $categoryIds !== [] || $includeKresek;
+    }
+
+    /**
+     * Aturan tunggal: apakah baris kresek ikut dilaporkan.
+     *  - Filter brand aktif                      -> tidak (kresek bukan barang brand).
+     *  - Tanpa filter kategori                   -> ikut (total INV harus sama dengan struk).
+     *  - Hanya kategori barang dipilih           -> tidak ikut.
+     *  - "Kantong Plastik" dipilih (+/- kategori) -> ikut.
+     *
+     * @param  int[]  $categoryIds
+     */
+    public static function shouldIncludeKresek(array $categoryIds, bool $includeKresek, ?string $brand = null): bool
+    {
+        if ($brand !== null) {
+            return false;
+        }
+
+        return $categoryIds === [] || $includeKresek;
+    }
+
+    /**
+     * Apakah barang (penjualan_items) ikut dilaporkan.
+     * Tidak ikut bila HANYA "Kantong Plastik" yang dipilih (tanpa kategori barang).
+     *
+     * @param  int[]  $categoryIds
+     */
+    public static function shouldIncludeItems(array $categoryIds, bool $includeKresek): bool
+    {
+        return ! ($includeKresek && $categoryIds === []);
     }
 
     /**
@@ -129,6 +196,33 @@ class OutletLaporanService
             || ($product !== null && in_array((int) $product->category_id, $categoryIds, true));
     }
 
+    /**
+     * Kresek satu nota -> baris laporan (bentuk sama dengan saleRow()). Barcode "-", produk = nama kresek (snapshot),
+     * rafaksi 0 karena kresek tidak ikut voucher/promo. Kresek yang sudah di-soft-delete (nota dibatalkan) tidak ikut.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    protected function kresekRows(Penjualan $sale): array
+    {
+        return $sale->kreseks
+            ->map(fn (PenjualanKresek $kresek) => [
+                'tanggal' => $sale->created_at,
+                'invoice' => $sale->code ?? '-',
+                'outlet' => $sale->outlet?->name ?? '-',
+                'kasir' => $this->cashierName($sale),
+                'barcode' => '-',
+                'product' => (string) $kresek->name,
+                'qty' => (float) $kresek->qty,
+                'unit_price' => (float) $kresek->price,
+                'rafaksi' => 0.0,
+                'subtotal' => (float) $kresek->subtotal,
+                'payment_method' => $this->paymentMethod($sale),
+                'type' => 'Penjualan',
+            ])
+            ->values()
+            ->all();
+    }
+
     protected function inBrand(?Product $product, string $brand): bool
     {
         return $product !== null && self::brandKeyOf((string) $product->name) === $brand;
@@ -146,24 +240,44 @@ class OutletLaporanService
         $outletId = $this->outletId($request);
         $cashierId = $request->filled('kasir_id') ? (int) $request->input('kasir_id') : null;
         $categoryIds = self::categoryIdsFromRequest($request); // kosong = semua kategori
+        $includeKresekFilter = self::includeKresekFromRequest($request); // opsi kategori virtual "Kantong Plastik"
+        $categoryFiltered = self::categoryFilterActive($categoryIds, $includeKresekFilter);
+        $withKresek = self::shouldIncludeKresek($categoryIds, $includeKresekFilter, $brand);
+        $withItems = self::shouldIncludeItems($categoryIds, $includeKresekFilter);
         $brandStats = [];
 
         $sales = $this->saleQuery($start, $end, $outletId, $cashierId)
             ->when($brand !== null, fn ($query) => $query->whereHas('items.product', fn ($p) => $p->whereRaw(PriceFolderIndex::keySql().' = ?', [$brand])))
-            ->when($categoryIds !== [], fn ($query) => $query->whereHas('items.product', fn ($p) => $p->whereIn('category_id', $categoryIds)))
-            ->with([
+            ->when($categoryIds !== [] || ($includeKresekFilter && $brand === null), function ($query) use ($categoryIds, $includeKresekFilter, $brand) {
+                // Nota harus punya barang di kategori terpilih dan/atau kresek (bila "Kantong Plastik" dipilih).
+                $query->where(function ($q) use ($categoryIds, $includeKresekFilter, $brand) {
+                    $kresekInQuery = $includeKresekFilter && $brand === null;
+                    if ($categoryIds !== []) {
+                        $q->whereHas('items.product', fn ($p) => $p->whereIn('category_id', $categoryIds));
+                    }
+                    if ($kresekInQuery) {
+                        if ($categoryIds !== []) {
+                            $q->orWhereHas('kreseks');
+                        } else {
+                            $q->whereHas('kreseks');
+                        }
+                    }
+                });
+            })
+            ->with(array_merge([
                 'outlet', 'kasir', 'cashierShift', 'paymentMethod',
                 'items.product', 'vouchers.products',
-            ])
+            ], $withKresek ? ['kreseks'] : []))
             ->orderBy('created_at')->orderBy('id')->get();
 
         $rows = collect();
         $transactions = collect();
         $returnedByItem = $this->returnedQuantities($end, $outletId);
         $totalVoucher = 0.0;
+        $totalKresek = 0.0; // total Kantong Plastik pada laporan (sudah termasuk di total penjualan)
         // Tahap D4: charge milik satu nota (payment_fee_amount). Hanya dihitung tanpa filter kategori/brand,
         // karena charge tidak bisa dipecah per barang (lihat juga Tahap E3).
-        $withCharge = $categoryIds === [] && $brand === null;
+        $withCharge = ! $categoryFiltered && $brand === null;
         // Tahap E1/E4: saat difilter kategori atau Sell Out per Brand, voucher/cashback tidak dipotong
         // dan tidak masuk Rafaksi (nilai sebelum voucher). Tanpa filter: tetap seperti biasa (E6).
         $withVoucher = $withCharge;
@@ -173,7 +287,7 @@ class OutletLaporanService
             $voucherByItem = $withVoucher ? $this->voucherAllocation($sale) : [];
             $saleTotal = 0.0;
             $rowsBefore = $rows->count();
-            foreach ($sale->items as $item) {
+            foreach (($withItems ? $sale->items : []) as $item) {
                 if ($brand !== null && ! $this->inBrand($item->product, $brand)) {
                     continue;
                 }
@@ -212,8 +326,17 @@ class OutletLaporanService
                 ]));
             }
 
+            // Kresek tidak ikut voucher/promo dan tidak bisa diretur, jadi nilainya penuh (sama dengan struk).
+            if ($withKresek) {
+                foreach ($this->kresekRows($sale) as $kresekRow) {
+                    $saleTotal += $kresekRow['subtotal'];
+                    $totalKresek += $kresekRow['subtotal'];
+                    $rows->push($kresekRow);
+                }
+            }
+
             if ($rows->count() === $rowsBefore) {
-                continue; // semua barang di nota ini sudah diretur (tanpa pengganti): nota tidak dihitung
+                continue; // semua barang di nota ini sudah diretur (tanpa pengganti) dan tanpa kresek: nota tidak dihitung
             }
 
             $charge = $withCharge ? (float) ($sale->payment_fee_amount ?? 0) : 0.0;
@@ -231,7 +354,8 @@ class OutletLaporanService
 
         // A replacement item is a sale for reporting purposes. It is added at
         // the date of the return, while the returned item is removed above.
-        $refunds = $this->refundQuery($start, $end, $outletId)
+        // Bila HANYA "Kantong Plastik" yang dipilih, barang pengganti retur tidak ikut.
+        $refunds = ! $withItems ? collect() : $this->refundQuery($start, $end, $outletId)
             ->when($brand !== null, fn ($query) => $query->whereHas('items', fn ($i) => $i->where('type', 'replacement')
                 ->whereHas('product', fn ($p) => $p->whereRaw(PriceFolderIndex::keySql().' = ?', [$brand]))))
             ->when($categoryIds !== [], fn ($query) => $query->whereHas('items', fn ($i) => $i->where('type', 'replacement')
@@ -281,7 +405,6 @@ class OutletLaporanService
         $paymentMethods = $transactions->groupBy('payment_method')->map(fn ($items) => (float) $items->sum('total'));
         // Bon dan Setoran Akhir adalah angka kas per kasir, bukan per produk. Saat filter kategori aktif
         // keduanya tidak bisa dipecah per kategori, jadi dikosongkan (null) dan disembunyikan di Rekap.
-        $categoryFiltered = $categoryIds !== [];
         $bon = $categoryFiltered ? null : $this->bonTotal($start, $end, $outletId, $cashierId);
         $setoranAkhir = $categoryFiltered ? null : $this->setoranTotal($start, $end, $outletId, $cashierId);
         $displayRows = $this->withRowSpans(
@@ -299,6 +422,8 @@ class OutletLaporanService
                 'total_penjualan' => (float) $transactions->sum('total'),
                 'bon' => $bon,
                 'total_voucher' => $withVoucher ? $totalVoucher : null,
+                // null saat difilter kategori barang tanpa Kantong Plastik (atau filter brand): tidak ditampilkan.
+                'total_kresek' => $withKresek ? $totalKresek : null,
                 'before_voucher' => ! $withVoucher,
                 // Tahap D4: Total sebelum charge -> Total charge -> Total + charge.
                 'total_charge' => $withCharge ? $totalCharge : null,
@@ -319,37 +444,56 @@ class OutletLaporanService
      *
      * @param  int[]  $sessionIds
      * @param  int[]  $categoryIds
+     * @param  bool  $includeKresek  kategori virtual "Kantong Plastik" ikut (nilai kresek penuh, tanpa voucher/promo)
      * @return array<int, array<string, float>> [id sesi => [nama metode bayar => nilai]]
      */
-    public function categorySalesBySession(array $sessionIds, array $categoryIds): array
+    public function categorySalesBySession(array $sessionIds, array $categoryIds, bool $includeKresek = false): array
     {
         $result = [];
-        if (! $sessionIds || ! $categoryIds) {
+        if (! $sessionIds || (! $categoryIds && ! $includeKresek)) {
             return $result;
         }
+
+        $withItems = self::shouldIncludeItems($categoryIds, $includeKresek);
 
         $sales = Penjualan::query()
             ->whereIn('cashier_session_id', $sessionIds)
             ->where('status', 'paid')
-            ->whereHas('items.product', fn ($p) => $p->whereIn('category_id', $categoryIds))
-            ->with(['items.product'])
+            ->where(function ($q) use ($categoryIds, $includeKresek) {
+                // Nota harus punya barang di kategori terpilih dan/atau kresek (bila "Kantong Plastik" dipilih).
+                if ($categoryIds !== []) {
+                    $q->whereHas('items.product', fn ($p) => $p->whereIn('category_id', $categoryIds));
+                }
+                if ($includeKresek) {
+                    if ($categoryIds !== []) {
+                        $q->orWhereHas('kreseks');
+                    } else {
+                        $q->whereHas('kreseks');
+                    }
+                }
+            })
+            ->with(['items.product', 'kreseks'])
             ->get();
 
         foreach ($sales as $sale) {
             // Tahap E2: difilter kategori = nilai sebelum voucher/cashback.
             $method = trim((string) $sale->payment_method_name) ?: 'Tunai';
             $total = 0.0;
-            foreach ($sale->items as $item) {
+            foreach (($withItems ? $sale->items : []) as $item) {
                 if (! $this->inCategories($item->product, $categoryIds)) {
                     continue;
                 }
                 $total += (float) $item->price * (float) $item->qty;
             }
+            if ($includeKresek) {
+                $total += (float) $sale->kreseks->sum('subtotal');
+            }
             $sid = (int) $sale->cashier_session_id;
             $result[$sid][$method] = ($result[$sid][$method] ?? 0.0) + max(0.0, $total);
         }
 
-        $refunds = RefundPenjualan::query()
+        // Bila HANYA "Kantong Plastik" yang dipilih, retur barang tidak ikut (kresek tidak diretur).
+        $refunds = ! $withItems ? collect() : RefundPenjualan::query()
             ->whereIn('cashier_session_id', $sessionIds)
             ->whereHas('items.product', fn ($p) => $p->whereIn('category_id', $categoryIds))
             ->with('items.product')

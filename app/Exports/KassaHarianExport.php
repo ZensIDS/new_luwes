@@ -22,7 +22,7 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  * Penjualan Tunai, Penjualan per metode bayar non-tunai (kolom dinamis), Total Non Tunai, Total Pendapatan
  * (tunai + non-tunai, semua metode), Bon, Setoran (setoran tutup kasir), Setoran Total (Bon + Setoran).
  *
- * Parameter request: tanggal (Y-m-d, default hari ini), category_ids[] (opsional; kosong = semua kategori), outlet_id (opsional; staff-outlet terkunci ke outletnya).
+ * Parameter request: tanggal (Y-m-d, default hari ini), category_ids[] (opsional; kosong = semua kategori), include_kresek=1 (opsional; kategori virtual "Kantong Plastik"), outlet_id (opsional; staff-outlet terkunci ke outletnya).
  * Sesi dipilih menurut tanggal buka. Sesi belum tutup tetap tampil (tanda "BELUM TUTUP", setoran "-").
  * Penjualan memakai CashierSession::breakdownFor() (paid, belum dihapus; sama dengan Tutup Kasir).
  * Filter kategori (category_ids[]): penjualan dihitung dari barang pada kategori itu saja; Bon dan Setoran Total
@@ -34,6 +34,8 @@ class KassaHarianExport extends BaseLaporanTokoExport
     private ?Carbon $date = null;
     /** @var int[] kosong = semua kategori */
     private array $categoryIds = [];
+    /** Kategori virtual "Kantong Plastik" dipilih. */
+    private bool $includeKresek = false;
     private bool $resolved = false;
     private ?array $data = null;
 
@@ -47,6 +49,7 @@ class KassaHarianExport extends BaseLaporanTokoExport
 
         $this->outletId = OutletAccess::id($this->request, false);
         $this->categoryIds = OutletLaporanService::categoryIdsFromRequest($this->request);
+        $this->includeKresek = OutletLaporanService::includeKresekFromRequest($this->request);
         $this->date = Carbon::parse($this->request->input('tanggal') ?: now()->toDateString())->startOfDay();
         $this->resolved = true;
     }
@@ -63,7 +66,7 @@ class KassaHarianExport extends BaseLaporanTokoExport
     }
 
     /**
-     * @return array{rows: array<int,array<string,mixed>>, methods: string[], open: int, category_filtered: bool}
+     * @return array{rows: array<int,array<string,mixed>>, methods: string[], open: int, category_filtered: bool, kresek_shown: bool}
      */
     private function data(): array
     {
@@ -116,9 +119,27 @@ class KassaHarianExport extends BaseLaporanTokoExport
             }
         }
 
-        $categoryFiltered = $this->categoryIds !== [];
+        // Total Kantong Plastik per sesi (informasi; nilainya sudah termasuk di Penjualan Tunai/Non Tunai).
+        $kresekBySession = [];
+        if ($ids) {
+            foreach (\Illuminate\Support\Facades\DB::table('penjualan_kreseks as pk')
+                ->join('penjualans as p', 'p.id', '=', 'pk.penjualan_id')
+                ->whereIn('p.cashier_session_id', $ids)
+                ->where('p.status', 'paid')
+                ->whereNull('p.deleted_at')
+                ->whereNull('pk.deleted_at')
+                ->selectRaw('p.cashier_session_id as sid, SUM(pk.subtotal) as total')
+                ->groupBy('p.cashier_session_id')
+                ->get() as $kresekRow) {
+                $kresekBySession[(int) $kresekRow->sid] = (float) $kresekRow->total;
+            }
+        }
+
+        $categoryFiltered = OutletLaporanService::categoryFilterActive($this->categoryIds, $this->includeKresek);
+        // Difilter kategori barang TANPA Kantong Plastik: kresek tidak ikut hitungan, kolomnya diisi "-".
+        $kresekShown = ! $categoryFiltered || $this->includeKresek;
         $categorySales = $categoryFiltered
-            ? app(OutletLaporanService::class)->categorySalesBySession($ids, $this->categoryIds)
+            ? app(OutletLaporanService::class)->categorySalesBySession($ids, $this->categoryIds, $this->includeKresek)
             : [];
 
         $methods = [];
@@ -183,6 +204,7 @@ class KassaHarianExport extends BaseLaporanTokoExport
                 'non_cash' => $nonCash,
                 'total_non_cash' => array_sum($nonCash),
                 'total_income' => $tunai + array_sum($nonCash),
+                'kresek' => $kresekShown ? (float) ($kresekBySession[$id] ?? 0.0) : null,
                 'charge' => $charge,
                 'before_charge' => $tunai + array_sum($nonCash) - $charge,
                 'bon' => $bon,
@@ -194,7 +216,7 @@ class KassaHarianExport extends BaseLaporanTokoExport
         $methods = array_keys($methods);
         sort($methods, SORT_NATURAL | SORT_FLAG_CASE);
 
-        return $this->data = ['rows' => $rows, 'methods' => $methods, 'open' => $open, 'category_filtered' => $categoryFiltered];
+        return $this->data = ['rows' => $rows, 'methods' => $methods, 'open' => $open, 'category_filtered' => $categoryFiltered, 'kresek_shown' => $kresekShown];
     }
 
     protected function makeMeta(): ReportMeta
@@ -208,7 +230,8 @@ class KassaHarianExport extends BaseLaporanTokoExport
         $info = $base->info + [
             'Jumlah Sesi' => number_format(count($data['rows']), 0, ',', '.').' sesi',
             'Belum Tutup' => number_format($data['open'], 0, ',', '.').' sesi',
-        ] + ($data['category_filtered'] ? ['Keterangan' => 'Belum dikurangi voucher/cashback dan charge'] : []);
+        ] + ($data['category_filtered'] ? ['Keterangan' => 'Belum dikurangi voucher/cashback dan charge'] : [])
+          + ($data['kresek_shown'] ? ['Kantong Plastik' => 'Sudah termasuk di Penjualan Tunai/Non Tunai (bukan tambahan)'] : []);
 
         return new ReportMeta(
             $base->title,
@@ -248,6 +271,7 @@ class KassaHarianExport extends BaseLaporanTokoExport
             ['h' => 'Sebelum Charge', 'fmt' => $rp],
             ['h' => 'Charge', 'fmt' => $rp],
             ['h' => 'Total + Charge', 'fmt' => $rp],
+            ['h' => 'Kantong Plastik', 'fmt' => $rp],
             ['h' => 'Bon', 'fmt' => $rp],
             ['h' => 'Setoran Total', 'fmt' => $rp],
         ];
@@ -271,6 +295,7 @@ class KassaHarianExport extends BaseLaporanTokoExport
                 $row['before_charge'],
                 $data['category_filtered'] ? '-' : $row['charge'],
                 $row['total_income'],
+                $row['kresek'] ?? '-',
                 $data['category_filtered'] ? '-' : $row['bon'],
                 $data['category_filtered'] ? '-' : $row['total_setoran'],
             ], $row['closed'] ? [] : ['fill' => Theme::WARN_BG, 'font' => Theme::WARN_FG]);
@@ -280,8 +305,8 @@ class KassaHarianExport extends BaseLaporanTokoExport
             $w->totalRow(
                 'TOTAL',
                 $data['category_filtered']
-                    ? [2 => 'sum', 3 => 'sum', 4 => 'sum', 6 => 'sum']
-                    : [2 => 'sum', 3 => 'sum', 4 => 'sum', 5 => 'sum', 6 => 'sum', 7 => 'sum', 8 => 'sum'],
+                    ? [2 => 'sum', 3 => 'sum', 4 => 'sum', 6 => 'sum'] + ($data['kresek_shown'] ? [7 => 'sum'] : [])
+                    : [2 => 'sum', 3 => 'sum', 4 => 'sum', 5 => 'sum', 6 => 'sum', 7 => 'sum', 8 => 'sum', 9 => 'sum'],
                 ['grand' => true]
             );
         }

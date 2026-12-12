@@ -175,6 +175,15 @@ $(function () {
             var v = $(this).val();
             if (v && (!$.isArray(v) || v.length)) { params[$(this).data('param')] = v; }
         });
+
+        // Opsi virtual "Kantong Plastik" ada di dalam select kategori tetapi dikirim sebagai include_kresek=1,
+        // bukan category_ids[] (server hanya menerima ID kategori angka di category_ids).
+        if (params.category_ids) {
+            var ids = $.isArray(params.category_ids) ? params.category_ids : [params.category_ids];
+            var rest = $.grep(ids, function (id) { return String(id) !== 'kresek'; });
+            if (rest.length !== ids.length) { params.include_kresek = 1; }
+            if (rest.length) { params.category_ids = rest; } else { delete params.category_ids; }
+        }
         return params;
     }
 
@@ -185,7 +194,7 @@ $(function () {
 
     // true bila mode "Pilih kategori tertentu" aktif tetapi belum ada yang dipilih.
     function categoryMissing(modal, params) {
-        return modal.find('.js-category-mode:checked').val() === 'selected' && !params.category_ids;
+        return modal.find('.js-category-mode:checked').val() === 'selected' && !params.category_ids && !params.include_kresek;
     }
 
     // ---- Preview laporan (tanpa unduh) ----
