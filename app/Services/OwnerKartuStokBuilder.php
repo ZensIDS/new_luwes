@@ -85,6 +85,10 @@ class OwnerKartuStokBuilder
                 $key = $movement->reference_type && $movement->reference_id
                     ? $movement->reference_type.'#'.$movement->reference_id.'@'.$movement->created_at->format('Y-m-d H:i')
                     : 'm#'.$movement->id;
+                // Satu adjustment total bisa mengenai beberapa batch: gabung lewat kode ADJ yang sama.
+                if (preg_match('/^'.OutletStockAdjustService::NOTE_PREFIX.' (ADJ-\d+-[A-Z0-9]+)/', (string) $movement->notes, $match)) {
+                    $key = $match[1];
+                }
                 $last = array_key_last($merged);
                 if ($last !== null && $merged[$last]['key'] === $key) {
                     $merged[$last]['masuk'] += (float) ($movement->qty_in ?? 0);
