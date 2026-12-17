@@ -88,6 +88,7 @@ final class SheetWriter
         private readonly Worksheet $sheet,
         private readonly ReportMeta $meta,
         private readonly bool $toko = false,
+        private readonly ?int $tokoFontSize = null,
     ) {
         $this->sheet->getParent()?->getDefaultStyle()->getFont()
             ->setName(Theme::FONT)->setSize($this->baseFontSize());
@@ -101,7 +102,7 @@ final class SheetWriter
     /** Ukuran huruf dasar: 18 untuk pola toko, 10 untuk tampilan lama. */
     public function baseFontSize(): int
     {
-        return $this->toko ? Theme::TOKO_FONT_SIZE : Theme::FONT_SIZE;
+        return $this->toko ? ($this->tokoFontSize ?? Theme::TOKO_FONT_SIZE) : Theme::FONT_SIZE;
     }
 
     /** Mode siap cetak hitam-putih (lihat properti $plain). */
@@ -340,7 +341,7 @@ final class SheetWriter
             ],
             'borders' => $this->borders(),
         ]);
-        $this->sheet->getRowDimension($r)->setRowHeight($this->toko ? Theme::TOKO_ROW_HEADER : 30);
+        $this->sheet->getRowDimension($r)->setRowHeight($this->toko ? (int) ceil(Theme::TOKO_ROW_HEADER * $this->baseFontSize() / Theme::TOKO_FONT_SIZE) : 30);
     }
 
     /**

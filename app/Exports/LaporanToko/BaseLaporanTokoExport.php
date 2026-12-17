@@ -45,6 +45,12 @@ abstract class BaseLaporanTokoExport implements WithTitle, WithProperties, WithE
         return false;
     }
 
+    /** Ukuran huruf pola toko khusus satu laporan; null = Theme::TOKO_FONT_SIZE. */
+    protected function tokoFontSize(): ?int
+    {
+        return null;
+    }
+
     public function fileName(): string
     {
         return $this->meta()->fileName();
@@ -66,7 +72,7 @@ abstract class BaseLaporanTokoExport implements WithTitle, WithProperties, WithE
         return [
             AfterSheet::class => function (AfterSheet $event) {
                 $sheet = $event->sheet->getDelegate();
-                $writer = new SheetWriter($sheet, $this->meta(), $this->tokoLayout());
+                $writer = new SheetWriter($sheet, $this->meta(), $this->tokoLayout(), $this->tokoFontSize());
 
                 $this->build($writer, $sheet, $this->meta());
                 $writer->finish();
