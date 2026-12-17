@@ -417,6 +417,37 @@ class OwnerStockController extends Controller
         );
     }
 
+    /** Adjustment total stok satu produk dari halaman Stock Toko. */
+    public function adjustTotal(Request $request, \App\Services\OutletStockAdjustService $service)
+    {
+        $data = $request->validate([
+            'outlet_id' => 'required|integer|exists:outlets,id',
+            'product_id' => 'required|integer|exists:products,id',
+            'physical_qty' => 'required|integer|min:0|max:1000000',
+            'expected_qty' => 'required|integer',
+            'keterangan' => 'required|string|max:150',
+        ], [
+            'physical_qty.required' => 'Stok fisik harus diisi.',
+            'physical_qty.integer' => 'Stok fisik harus berupa angka bulat.',
+            'keterangan.required' => 'Keterangan harus diisi.',
+        ]);
+
+        try {
+            $result = $service->adjustTotal(
+                OutletAccess::id($request),
+                (int) $data['product_id'],
+                (int) $data['physical_qty'],
+                (int) $data['expected_qty'],
+                trim($data['keterangan']),
+                $request->user()
+            );
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json($result + ['message' => "Stok berhasil diubah dari {$result['before']} menjadi {$result['after']}."]);
+    }
+
     public function opname(Request $request)
     {
         $outlets = OutletAccess::outlets();

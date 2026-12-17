@@ -144,6 +144,35 @@
         </div>
     </section>
 
+    <div class="modal fade" id="adjustStockModal" tabindex="-1">
+        <div class="modal-dialog">
+            <form class="modal-content" id="adjustStockForm">
+                <div class="modal-header">
+                    <button type="button" class="close" data-dismiss="modal">&times;</button>
+                    <h4 class="modal-title">Adjustment Stok Toko</h4>
+                </div>
+                <div class="modal-body">
+                    <p><strong id="adjustProductName"></strong></p>
+                    <p>Stok sistem: <strong id="adjustSystemQty"></strong></p>
+                    <div class="form-group">
+                        <label for="adjustPhysicalQty">Stok fisik (total)</label>
+                        <input type="number" id="adjustPhysicalQty" class="form-control" min="0" step="1" required>
+                        <span class="help-block" id="adjustDifference"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="adjustNote">Keterangan</label>
+                        <input type="text" id="adjustNote" class="form-control" maxlength="150" required>
+                    </div>
+                    <div class="alert alert-danger" id="adjustError" style="display:none"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-default" data-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary" id="adjustSubmit">Simpan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <div class="modal fade" id="priceHistoryModal" tabindex="-1">
         <div class="modal-dialog">
             <div class="modal-content">
@@ -282,10 +311,59 @@
                     } },
                     { data: null, render: function (data, type, row) {
                         return '<a class="btn btn-xs btn-info" href="' + urls.kartu + '?outlet_id=' + row.owner_id + '&product_id=' + row.product_id + '"><i class="fa fa-list"></i> Kartu</a> '
+                            + '<button type="button" class="btn btn-xs btn-warning btn-adjust-stock"><i class="fa fa-pencil"></i> Adjust</button> '
                             + '<button type="button" class="btn btn-xs btn-primary owner-stock-history" data-outlet="' + row.owner_id + '" data-product="' + row.product_id + '" data-toggle="modal" data-target="#ownerStockHistoryModal"><i class="fa fa-history"></i> History</button>';
                     } }
                 ]
             }) : null;
+
+            var adjustRow = null;
+
+            $(document).on('click', '.btn-adjust-stock', function () {
+                var tr = $(this).closest('tr');
+                if (tr.hasClass('child')) tr = tr.prev();
+                adjustRow = table.row(tr).data();
+                $('#adjustStockForm')[0].reset();
+                $('#adjustError').hide();
+                $('#adjustDifference').text('');
+                $('#adjustProductName').text(adjustRow.code + ' - ' + adjustRow.name);
+                $('#adjustSystemQty').text(Number(adjustRow.qty) + ' ' + (adjustRow.satuan || ''));
+                $('#adjustStockModal').modal('show');
+            });
+
+            $('#adjustPhysicalQty').on('input', function () {
+                if (this.value === '') return $('#adjustDifference').text('');
+                var diff = Number(this.value) - Number(adjustRow.qty);
+                $('#adjustDifference').text('Selisih: ' + (diff > 0 ? '+' : '') + diff);
+            });
+
+            $('#adjustStockForm').on('submit', function (event) {
+                event.preventDefault();
+                var button = $('#adjustSubmit').prop('disabled', true);
+                $('#adjustError').hide();
+
+                $.ajax({
+                    url: '{{ route('owner-stocks.adjust') }}',
+                    method: 'POST',
+                    headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}', 'Accept': 'application/json' },
+                    data: {
+                        outlet_id: adjustRow.owner_id,
+                        product_id: adjustRow.product_id,
+                        expected_qty: Number(adjustRow.qty),
+                        physical_qty: $('#adjustPhysicalQty').val(),
+                        keterangan: $('#adjustNote').val()
+                    }
+                }).done(function (response) {
+                    $('#adjustStockModal').modal('hide');
+                    table.ajax.reload(null, false);
+                    alert(response.message);
+                }).fail(function (xhr) {
+                    var json = xhr.responseJSON || {};
+                    $('#adjustError').text(json.message || 'Gagal menyimpan adjustment.').show();
+                }).always(function () {
+                    button.prop('disabled', false);
+                });
+            });
 
             $('#filterOutlet, #filterKategori, #filterLokasi, #filterSupplier, #filterSumber, #filterStatus').on('change', function () {
                 if (this.id === 'filterOutlet') {
