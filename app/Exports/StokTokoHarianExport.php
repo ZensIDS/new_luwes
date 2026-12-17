@@ -248,10 +248,16 @@ class StokTokoHarianExport extends BaseLaporanTokoExport
         return 'Stok Harian';
     }
 
-    /** Pola toko (huruf 18, A4 portrait, wrap, tanpa footer): todolist_font_laporan_toko. */
+    /** Pola toko (A4 portrait, wrap, tanpa footer): todolist_font_laporan_toko. */
     protected function tokoLayout(): bool
     {
         return true;
+    }
+
+    /** Lebih kecil dari laporan toko lain (24) supaya baris tabel lebih rapat. */
+    protected function tokoFontSize(): ?int
+    {
+        return 18;
     }
 
     protected function build(SheetWriter $w, Worksheet $sheet, ReportMeta $meta): void
@@ -264,7 +270,7 @@ class StokTokoHarianExport extends BaseLaporanTokoExport
         // barang yang Sisanya beda dengan stok sistem tetap ditandai baris kuning + pesan di atas tabel.
         $cols = [
             ['h' => 'Kode', 'max' => 18, 'text' => true],
-            ['h' => 'Nama Barang', 'max' => 28, 'wrap' => true],
+            ['h' => 'Nama Barang', 'w' => 32, 'exact' => true, 'wrap' => true],
             ['h' => 'Stok Awal', 'fmt' => $num],
             ['h' => 'S. Masuk', 'fmt' => $num],
             ['h' => 'S. Keluar', 'fmt' => $num],
