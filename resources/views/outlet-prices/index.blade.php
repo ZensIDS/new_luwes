@@ -44,6 +44,17 @@
         /* Catatan boleh turun baris; kolom lain mengikuti text-nowrap seperti halaman product. */
         /* Header tabel product memakai <td> (tidak tebal); di sini tetap <th> karena DataTables, jadi ketebalannya disamakan. */
         #example1 thead th, #outlet-prices-empty-table thead th { font-weight: normal; }
+        /* Popup Riwayat HPP: tabel tidak boleh keluar dari popup. Teks panjang (nama batch) turun baris;
+           tanggal dan angka perubahan tetap satu baris; bila masih sempit, tabel bisa digeser ke samping. */
+        #hppHistoryModal .hpp-history-body { max-height: 70vh; overflow-y: auto; }
+        #hppHistoryModal .hpp-history-table { width: 100%; margin-bottom: 0; }
+        #hppHistoryModal .hpp-history-table th,
+        #hppHistoryModal .hpp-history-table td { white-space: normal; word-break: break-word; vertical-align: middle; }
+        #hppHistoryModal .hpp-history-table th:nth-child(1),
+        #hppHistoryModal .hpp-history-table td:nth-child(1),
+        #hppHistoryModal .hpp-history-table th:nth-child(4),
+        #hppHistoryModal .hpp-history-table td:nth-child(4) { white-space: nowrap; }
+        #hppHistoryModal .hpp-history-table thead th { position: sticky; top: 0; background: #fff; z-index: 1; }
         /* Header yang bisa di-sort (klik untuk urut naik / turun). */
         #example1 thead th a.op-sort { color: inherit; text-decoration: none; cursor: pointer; }
         #example1 thead th a.op-sort:hover, #example1 thead th a.op-sort.active { color: #e0577a; }
@@ -366,25 +377,27 @@
 
                 <!-- HPP History Modal -->
                 <div class="modal fade" id="hppHistoryModal" tabindex="-1">
-                    <div class="modal-dialog">
+                    <div class="modal-dialog modal-lg">
                         <div class="modal-content">
                             <div class="modal-header">
                                 <button type="button" class="close" data-dismiss="modal">&times;</button>
                                 <h4 class="modal-title">Riwayat HPP</h4>
                                 <small class="text-muted" id="hppHistoryProduct"></small>
                             </div>
-                            <div class="modal-body">
-                                <table class="table table-bordered table-sm">
-                                    <thead>
-                                        <tr>
-                                            <th>Tanggal</th>
-                                            <th>User</th>
-                                            <th>Batch</th>
-                                            <th>Perubahan</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="hppHistoryBody"></tbody>
-                                </table>
+                            <div class="modal-body hpp-history-body">
+                                <div class="table-responsive">
+                                    <table class="table table-bordered table-sm hpp-history-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Tanggal</th>
+                                                <th>User</th>
+                                                <th>Batch</th>
+                                                <th>Perubahan</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="hppHistoryBody"></tbody>
+                                    </table>
+                                </div>
                             </div>
                         </div>
                     </div>
