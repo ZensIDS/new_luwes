@@ -587,6 +587,7 @@ class OutletPriceController extends Controller
                     : ' (harga beli produk)';
 
                 return [
+                    'target' => ($activity->properties['target'] ?? null) === 'batch' ? 'batch' : 'product',
                     'at' => $activity->created_at,
                     'source' => 'Master harga' . $target,
                     'old' => isset($activity->properties['old']) ? (float) $activity->properties['old'] : null,
@@ -598,14 +599,18 @@ class OutletPriceController extends Controller
 
         // Log otomatis batch / produk yang kembar dengan catatan master harga (perubahan yang sama,
         // user sama, waktu berdekatan) dibuang supaya tidak tampil dobel.
-        $isMirror = fn (array $row) => $row['event'] === 'updated' && $masterRows->contains(
-            fn (array $master) => $master['user'] === $row['user']
+        // Kembar hanya bila sasaran catatan master harga sama: log batch kembar dengan master (batch),
+        // log produk kembar dengan master (harga beli produk). Perubahan "Harga beli produk" dari Edit Barang
+        // tidak dianggap kembar dengan master (batch), karena keduanya perubahan berbeda.
+        $isMirror = fn (array $row, string $target) => $row['event'] === 'updated' && $masterRows->contains(
+            fn (array $master) => $master['target'] === $target
+                && $master['user'] === $row['user']
                 && abs($master['new'] - $row['new']) < 0.005
                 && abs($master['at']->getTimestamp() - $row['at']->getTimestamp()) <= 10
         );
 
-        $data = $batchRows->reject($isMirror)
-            ->concat($productRows->reject($isMirror))
+        $data = $batchRows->reject(fn (array $row) => $isMirror($row, 'batch'))
+            ->concat($productRows->reject(fn (array $row) => $isMirror($row, 'product')))
             ->concat($masterRows)
             ->sortBy(fn ($row) => $row['at']->getTimestamp())
             ->map(fn ($row) => [
@@ -867,10 +872,13 @@ class OutletPriceController extends Controller
             $data['status_produk_note'] = null;
         }
 
+        $oldHargaBeli = null;
+
         try {
-            $locked = DB::transaction(function () use ($request, $data, $product) {
+            $locked = DB::transaction(function () use ($request, $data, $product, &$oldHargaBeli) {
                 // Kunci baris produk: dua simpan bersamaan tidak bisa sama-sama lolos jendela Listing.
                 $locked = Product::lockForUpdate()->findOrFail($product->id);
+                $oldHargaBeli = (float) $locked->harga_beli;
 
                 $isFirstUpdate = (int) $locked->update_count === 0;
                 $newStatus = $data['status_produk'] ?? $locked->status_produk;
@@ -899,6 +907,10 @@ class OutletPriceController extends Controller
 
         $message = "Barang \"{$locked->name}\" berhasil diperbarui.";
 
+        // Dipakai form harga: bila harga beli satuan kecil benar-benar berubah, HPP di Preview diisi harga baru
+        // (HPP batch baru ikut berubah nanti saat aturan harga disimpan, lewat jalur resmi syncLatestHpp).
+        $hargaBeliChanged = $oldHargaBeli !== null && abs((float) $locked->harga_beli - $oldHargaBeli) >= 0.005;
+
         if ($request->expectsJson()) {
             return response()->json([
                 'success' => true,
@@ -907,6 +919,8 @@ class OutletPriceController extends Controller
                     'id' => $locked->id,
                     'code' => $locked->code,
                     'name' => $locked->name,
+                    'harga_beli' => (float) $locked->harga_beli,
+                    'harga_beli_changed' => $hargaBeliChanged,
                 ],
             ]);
         }
