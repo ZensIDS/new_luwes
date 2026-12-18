@@ -647,6 +647,7 @@
                                     <input type="hidden" name="hpp_changed" id="hpp_changed" value="0">
                                 </div>
                                 <p class="help-block" id="hpp-unit-hint" style="display:none"></p>
+                                <p class="help-block text-danger" id="hpp-from-product-hint" style="display:none">HPP diisi dari Harga Beli baru di Edit Barang. Menyimpan aturan harga akan memperbarui HPP batch terbaru dan harga jual POS.</p>
                                 <p class="help-block">Diisi otomatis dari HPP terbaru produk. Jika angka ini diubah, HPP terbarunya ikut diperbarui saat aturan harga disimpan. Harga jual selalu dihitung per satuan kecil.</p>
                             </div>
                             <div class="price-preview-list">
@@ -1546,6 +1547,7 @@
             }
 
             $('#outlet_id, #product_id').on('change', function () {
+                $('#hpp-from-product-hint').hide();
                 loadProductHpp(true);
             });
             // Dipanggil panel "Edit Barang" setelah barang tersimpan: kode/nama di pilihan produk ikut berubah dan
@@ -1555,6 +1557,17 @@
                 const $select = $('#product_id');
                 $select.find('option[value="' + product.id + '"]').text(product.code + ' — ' + product.name);
                 $select.trigger('change.select2'); // segarkan tampilan select2 tanpa memicu pemuatan HPP otomatis
+                if (product.harga_beli_changed) {
+                    // Harga Beli Satuan Kecil diubah: muat info satuan/konversi, lalu isi HPP dengan harga baru.
+                    // loadedHpp sengaja tidak diganti, jadi saat aturan harga disimpan HPP dianggap diubah (hpp_changed).
+                    loadProductHpp(false);
+                    setHppUnit('kecil');
+                    $('#preview_hpp').val(fmtId(Number(product.harga_beli) || 0));
+                    window.initCurrencyInputs?.($('#preview_hpp')[0]);
+                    $('#preview_hpp').trigger('input');
+                    $('#hpp-from-product-hint').show();
+                    return;
+                }
                 const untouched = Math.round((number('#preview_hpp') || 0) * 100) === Math.round(loadedHpp * 100);
                 loadProductHpp(untouched);
             };
