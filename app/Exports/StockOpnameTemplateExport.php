@@ -51,6 +51,7 @@ class StockOpnameTemplateExport implements FromCollection, WithHeadings, WithMap
             'Expired',
             'Satuan',
             'Stok Sistem',
+            'HPP',
             'Stok Fisik',
             'Selisih',
         ];
@@ -74,6 +75,7 @@ class StockOpnameTemplateExport implements FromCollection, WithHeadings, WithMap
                 : '-',
             $stock->product?->satuan ?? 'PCS',
             $isEmpty ? '-' : $systemQty.($konvDisplay && $konvDisplay !== '-' ? " ({$konvDisplay})" : ''),
+            $stock->harga_beli, // HPP batch yang tampil di baris ini
             '', // Stok Fisik
             '', // Selisih
         ];
@@ -96,16 +98,16 @@ class StockOpnameTemplateExport implements FromCollection, WithHeadings, WithMap
         $sheet->getRowDimension(1)->setRowHeight(50);
     
         $sheet->setCellValue('D2', $companyName);
-        $sheet->mergeCells('D2:J2');
+        $sheet->mergeCells('D2:K2');
         $sheet->getStyle('D2')->applyFromArray([
             'font'      => ['bold' => true, 'size' => 18],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
         ]);
     
         $sheet->setCellValue('D3', $address);
-        $sheet->mergeCells('D3:J3');
+        $sheet->mergeCells('D3:K3');
         $sheet->setCellValue('D4', $contactInfo);
-        $sheet->mergeCells('D4:J4');
+        $sheet->mergeCells('D4:K4');
         $sheet->getStyle('D3:D4')->applyFromArray([
             'font'      => ['bold' => false, 'size' => 12],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
@@ -113,11 +115,11 @@ class StockOpnameTemplateExport implements FromCollection, WithHeadings, WithMap
     
         $sheet->getRowDimension(5)->setRowHeight(20);
     
-        $sheet->mergeCells('B6:J6');
-        $sheet->getStyle('B6:J6')->getBorders()->getTop()->setBorderStyle(Border::BORDER_THICK);
+        $sheet->mergeCells('B6:K6');
+        $sheet->getStyle('B6:K6')->getBorders()->getTop()->setBorderStyle(Border::BORDER_THICK);
     
         $sheet->setCellValue('B8', 'TEMPLATE STOCK OPNAME');
-        $sheet->mergeCells('B8:J8');
+        $sheet->mergeCells('B8:K8');
         $sheet->getStyle('B8')->applyFromArray([
             'font'      => ['bold' => true, 'size' => 12],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
@@ -135,7 +137,7 @@ class StockOpnameTemplateExport implements FromCollection, WithHeadings, WithMap
             'font' => ['bold' => false, 'size' => 12],
         ]);
     
-        $sheet->getStyle('B16:J16')->applyFromArray([
+        $sheet->getStyle('B16:K16')->applyFromArray([
             'font'      => ['bold' => true, 'size' => 12],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'wrapText' => true],
             'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN]],
@@ -145,7 +147,7 @@ class StockOpnameTemplateExport implements FromCollection, WithHeadings, WithMap
     
         $highestRow = $sheet->getHighestRow();
         if ($highestRow > 16) {
-            $sheet->getStyle('B17:J'.$highestRow)
+            $sheet->getStyle('B17:K'.$highestRow)
                 ->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
     
             $sheet->getStyle('C17:C'.$highestRow)->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
@@ -165,8 +167,8 @@ class StockOpnameTemplateExport implements FromCollection, WithHeadings, WithMap
                 $sheet->getRowDimension($r)->setRowHeight($lines * 15);
             }
     
-            $sheet->getStyle('B17:J'.$highestRow)->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
-            $sheet->getStyle('B17:J'.$highestRow)->applyFromArray([
+            $sheet->getStyle('B17:K'.$highestRow)->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
+            $sheet->getStyle('B17:K'.$highestRow)->applyFromArray([
                 'font' => ['size' => 12],
             ]);
         }
@@ -174,17 +176,23 @@ class StockOpnameTemplateExport implements FromCollection, WithHeadings, WithMap
         $sheet->getColumnDimension('B')->setWidth(5);
         $sheet->getColumnDimension('C')->setWidth(12);
         $sheet->getColumnDimension('D')->setWidth(24);
-        $sheet->getColumnDimension('E')->setWidth(14);
+        $sheet->getColumnDimension('E')->setWidth(12);
         $sheet->getColumnDimension('F')->setWidth(10);
         $sheet->getColumnDimension('G')->setWidth(7); // Stok Sistem
-        $sheet->getColumnDimension('H')->setWidth(16); // Stok Fisik — dilebarkan dari 12 ke 16
-        $sheet->getColumnDimension('I')->setWidth(10); // Selisih
-        $sheet->getColumnDimension('J')->setWidth(9);  // (kosong/cadangan)
+        $sheet->getColumnDimension('H')->setWidth(15); // Stok Sistem (+ konversi)
+        $sheet->getColumnDimension('I')->setWidth(11); // HPP
+        $sheet->getColumnDimension('J')->setWidth(10); // Stok Fisik
+        $sheet->getColumnDimension('K')->setWidth(9);  // Selisih
     
         $sheet->getStyle('H')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT); // H pakai RIGHT biar wrap text tidak terpotong ke kiri
-        foreach (['G', 'I', 'J'] as $col) {
+        if ($highestRow > 16) {
+            $sheet->getStyle('I17:I'.$highestRow)->getNumberFormat()->setFormatCode('"Rp" #,##0');
+            $sheet->getStyle('I17:I'.$highestRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+        }
+        foreach (['G', 'J', 'K'] as $col) {
             $sheet->getStyle($col)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
         }
+
     }
 
     public function drawings(): array
