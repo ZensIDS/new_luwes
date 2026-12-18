@@ -377,6 +377,7 @@ class StockController extends Controller
                     'product_code'  => $stock->product->code,
                     'sku'           => $stock->sku,
                     'satuan'        => $stock->product->satuan ?? 'pcs',
+                    'harga_beli'    => $stock->harga_beli,
                     'qty'           => $stock->qty,
                     'qty_reserved'  => $stock->qty_reserved,
                     'qty_available' => $stock->qty_available,

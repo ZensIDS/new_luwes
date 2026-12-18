@@ -51,6 +51,7 @@
                                         <th>Product</th>
                                         <th>SKU</th>
                                         <th>Satuan</th>
+                                        <th>HPP</th>
                                         <th>Stock Fisik</th>
                                         <th>Stock di Kartu</th>
                                         <th>Selisih</th>
@@ -59,7 +60,7 @@
                                 </thead>
                                 <tbody id="tableBody">
                                     <tr>
-                                        <td colspan="9" class="text-center">Silakan pilih Supplier terlebih dahulu.</td>
+                                        <td colspan="10" class="text-center">Silakan pilih Supplier terlebih dahulu.</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -113,8 +114,14 @@
                 renderEmptyState('Silakan pilih Supplier terlebih dahulu.');
             }
 
+            function formatHpp(value) {
+                return (value === null || value === undefined || value === '')
+                    ? '-'
+                    : 'Rp ' + Number(value).toLocaleString('id-ID');
+            }
+
             function renderEmptyState(message) {
-                $('#tableBody').html(`<tr><td colspan="9" class="text-center">${message}</td></tr>`);
+                $('#tableBody').html(`<tr><td colspan="10" class="text-center">${message}</td></tr>`);
                 $('#tambahBaris').prop('disabled', true);
                 $('#btnSaveOpname').prop('disabled', true);
                 allStockData = [];
@@ -151,7 +158,7 @@
                 tbody.empty();
 
                 if (allStockData.length === 0) {
-                    tbody.html('<tr><td colspan="9" class="text-center">Tidak ada data stock untuk supplier ini.</td></tr>');
+                    tbody.html('<tr><td colspan="10" class="text-center">Tidak ada data stock untuk supplier ini.</td></tr>');
                     return;
                 }
 
@@ -163,6 +170,7 @@
                     <td><input type="text" class="form-control product-name" value="${item.product_name}" data-stock-id="${item.id}" data-product-id="${item.product_id}" disabled /></td>
                     <td><input type="text" class="form-control sku" value="${item.sku}" disabled /></td>
                     <td><input type="text" class="form-control satuan" value="${item.satuan}" disabled /></td>
+                    <td class="text-right" style="white-space:nowrap">${formatHpp(item.harga_beli)}</td>
                     <td><input type="number" step="0.01" class="form-control stock_fisik" value="${item.qty}" /></td>
                     <td><input type="number" class="form-control stock_dikartu" value="${item.qty}" disabled /></td>
                     <td><input type="number" step="0.01" class="form-control selisih" value="0" disabled /></td>
@@ -249,6 +257,7 @@
                                             data-product-id="${s.product_id}"
                                             data-sku="${s.sku}"
                                             data-satuan="${s.satuan}"
+                                            data-hpp="${s.harga_beli ?? ''}"
                                             data-qty="${s.qty}">
                                         ${s.product_name} - SKU: ${s.sku}
                                     </option>
@@ -257,6 +266,7 @@
                 </td>
                 <td><input type="text" class="form-control sku" disabled /></td>
                 <td><input type="text" class="form-control satuan" disabled /></td>
+                <td class="text-right hpp-cell" style="white-space:nowrap">-</td>
                 <td><input type="number" step="0.01" class="form-control stock_fisik" value="0" /></td>
                 <td><input type="number" class="form-control stock_dikartu" disabled /></td>
                 <td><input type="number" step="0.01" class="form-control selisih" disabled /></td>
@@ -274,6 +284,7 @@
 
                     row.find('.sku').val(selected.data('sku') || '');
                     row.find('.satuan').val(selected.data('satuan') || '');
+                    row.find('.hpp-cell').text(formatHpp(selected.data('hpp')));
                     row.find('.stock_dikartu').val(stockQty);
                     row.find('.stock_fisik').val(stockQty);
                     row.find('.selisih').val(0);
