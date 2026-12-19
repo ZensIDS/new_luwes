@@ -95,10 +95,10 @@
         @endif
         .cut-line { width: {{ $w }}mm; height: 0; margin: 1.6mm 0; border-top: 0.35mm dotted #000; }
 
-        @page { size: {{ $isA4 ? 'A4' : ($tall ? $w . 'mm ' . round(34.5 + 3.55 + 0.6, 2) . 'mm' : $w . 'mm auto') }}; margin: {{ $isA4 ? '3mm' : '0' }}; }
+        @page { size: {{ $isA4 ? 'A4' : ($tall ? 'auto' : $w . 'mm auto') }}; margin: {{ $isA4 ? '3mm' : '0' }}; }
         @if ($tall && ! $isA4)
-        /* Kertas 68 mm: satu label = satu halaman (tinggi halaman = tinggi label + garis potong). */
-        .cut-line + .label-outer { break-before: page; page-break-before: always; }
+        /* Kertas 68 mm: ukuran halaman mengikuti kertas driver (size auto) supaya Chrome tidak menengahkan label di kertas besar. Label tidak boleh terpotong antar halaman. */
+        .label-outer { break-inside: avoid; page-break-inside: avoid; }
         /* Kertas 68 mm (printer LQ-310): label rata kiri (pojok kiri kertas), tidak di tengah. */
         @media print { body, .label-sheet { margin: 0 !important; } }
         @endif
