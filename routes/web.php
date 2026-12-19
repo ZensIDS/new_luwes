@@ -148,6 +148,10 @@ Route::middleware(['role:admin-gudang|staff-outlet|kasir|owner|superadmin'])->gr
     Route::resource('/stock', StockController::class)->only(['index'])->middleware('role:superadmin|admin-gudang|owner|staff-outlet');
     Route::resource('/stock', StockController::class)->except(['index'])->middleware('role:superadmin|admin-gudang|owner');
     Route::get('/outlet-prices/export', [App\Http\Controllers\OutletPriceController::class, 'exportMaster'])->name('outlet-prices.export');
+    // Diskon Toko massal (alat bantu; hanya menulis disc_toko_* pada aturan harga yang sudah ada)
+    Route::get('/outlet-prices-bulk/store-discount/options', [App\Http\Controllers\OutletPriceStoreDiscountController::class, 'options'])->name('outlet-prices.store-discount.options');
+    Route::post('/outlet-prices-bulk/store-discount/preview', [App\Http\Controllers\OutletPriceStoreDiscountController::class, 'preview'])->name('outlet-prices.store-discount.preview');
+    Route::post('/outlet-prices-bulk/store-discount/apply', [App\Http\Controllers\OutletPriceStoreDiscountController::class, 'apply'])->name('outlet-prices.store-discount.apply');
     Route::resource('/outlet-prices', App\Http\Controllers\OutletPriceController::class)->except(['show']);
     Route::post('/outlet-prices/products', [App\Http\Controllers\OutletPriceController::class, 'storeProduct'])->name('outlet-prices.products.store');
     Route::get('/outlet-prices/products/search', [App\Http\Controllers\OutletPriceController::class, 'searchProducts'])->middleware('throttle:120,1,search')->name('outlet-prices.products.search');

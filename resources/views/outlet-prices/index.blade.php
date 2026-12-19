@@ -115,6 +115,8 @@
                 <a class="btn btn-default" href="{{ route('owner-stocks.index') }}"><i class="fa fa-cubes"></i> Lihat Stock
                     Toko</a>
                 @if ($selectedOutletId)
+                    <button type="button" class="btn btn-warning" data-toggle="modal" data-target="#storeDiscountBulkModal">
+                        <i class="fa fa-tags"></i> Diskon Toko Massal</button>
                     <form id="outlet-price-label-print-form" method="POST"
                         action="{{ route('cashier.print.products') }}" target="_blank"
                         style="display:inline-block; margin-left:8px;">
@@ -406,9 +408,15 @@
             @endif
         </div>
     </section>
+    @if ($selectedOutletId)
+        @include('outlet-prices.partials.store-discount-bulk-modal')
+    @endif
 @endsection
 
 @section('page-script')
+    @if ($selectedOutletId)
+        @include('outlet-prices.partials.store-discount-bulk-script')
+    @endif
     @if ($selectedOutletId)
         <script>
             $(function () {
