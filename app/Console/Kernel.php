@@ -21,6 +21,14 @@ class Kernel extends ConsoleKernel
                 ->withoutOverlapping(30)
                 ->runInBackground();
         }
+
+        // Jadwal Diskon Toko massal (mulai / selesai). Hanya di satu sisi; lihat config/store_discount.php.
+        if (config('store_discount.scheduler_enabled')) {
+            $schedule->command('outlet-price:run-store-discount-schedules')
+                ->everyMinute()
+                ->withoutOverlapping(10)
+                ->runInBackground();
+        }
     }
 
     /**

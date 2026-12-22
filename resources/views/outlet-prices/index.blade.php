@@ -116,7 +116,8 @@
                     Toko</a>
                 @if ($selectedOutletId)
                     <button type="button" class="btn btn-warning" data-toggle="modal" data-target="#storeDiscountBulkModal">
-                        <i class="fa fa-tags"></i> Diskon Toko Massal</button>
+                        <i class="fa fa-tags"></i> Diskon Toko Massal
+                        <span class="badge" id="sd-pending-badge" style="display:none" title="Jadwal menunggu diproses"></span></button>
                     <form id="outlet-price-label-print-form" method="POST"
                         action="{{ route('cashier.print.products') }}" target="_blank"
                         style="display:inline-block; margin-left:8px;">
