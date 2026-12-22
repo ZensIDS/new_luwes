@@ -88,6 +88,7 @@ class OutletPriceStoreDiscountBulk
             'same' => $stats['same'],
             'skipped_filled' => $stats['skipped_filled'],
             'exceeds' => $stats['exceeds'],
+            'overwritten' => $stats['overwritten'],
             // Semua baris yang akan diubah; popup menampilkan sebagian, CSV pratinjau berisi seluruhnya.
             'rows' => $stats['rows'],
             'missing_total' => $missing['total'],
@@ -120,7 +121,7 @@ class OutletPriceStoreDiscountBulk
     /** @return array<string,mixed> */
     private function walk(int $outletId, string $scope, ?string $value, string $type, float $discount, bool $overwrite, bool $apply): array
     {
-        $stats = ['matched' => 0, 'updated' => 0, 'same' => 0, 'skipped_filled' => 0, 'exceeds' => 0, 'rows' => [], 'changes' => []];
+        $stats = ['matched' => 0, 'updated' => 0, 'same' => 0, 'skipped_filled' => 0, 'exceeds' => 0, 'overwritten' => 0, 'rows' => [], 'changes' => []];
 
         $query = $this->matchingRules($outletId, $scope, $value);
         if ($apply) {
@@ -161,6 +162,9 @@ class OutletPriceStoreDiscountBulk
                     }
 
                     $stats['updated']++;
+                    if ($oldValue > 0) {
+                        $stats['overwritten']++;
+                    }
 
                     if (! $apply) {
                         $stats['rows'][] = [

@@ -151,7 +151,11 @@ Route::middleware(['role:admin-gudang|staff-outlet|kasir|owner|superadmin'])->gr
     // Diskon Toko massal (alat bantu; hanya menulis disc_toko_* pada aturan harga yang sudah ada)
     Route::get('/outlet-prices-bulk/store-discount/options', [App\Http\Controllers\OutletPriceStoreDiscountController::class, 'options'])->name('outlet-prices.store-discount.options');
     Route::post('/outlet-prices-bulk/store-discount/preview', [App\Http\Controllers\OutletPriceStoreDiscountController::class, 'preview'])->name('outlet-prices.store-discount.preview');
+    Route::post('/outlet-prices-bulk/store-discount/export', [App\Http\Controllers\OutletPriceStoreDiscountController::class, 'export'])->name('outlet-prices.store-discount.export');
     Route::post('/outlet-prices-bulk/store-discount/apply', [App\Http\Controllers\OutletPriceStoreDiscountController::class, 'apply'])->name('outlet-prices.store-discount.apply');
+    Route::get('/outlet-prices-bulk/store-discount/schedules', [App\Http\Controllers\OutletPriceStoreDiscountController::class, 'schedules'])->name('outlet-prices.store-discount.schedules');
+    Route::post('/outlet-prices-bulk/store-discount/schedules/run-due', [App\Http\Controllers\OutletPriceStoreDiscountController::class, 'runDue'])->name('outlet-prices.store-discount.run-due');
+    Route::post('/outlet-prices-bulk/store-discount/schedules/{schedule}/cancel', [App\Http\Controllers\OutletPriceStoreDiscountController::class, 'cancel'])->name('outlet-prices.store-discount.cancel');
     Route::resource('/outlet-prices', App\Http\Controllers\OutletPriceController::class)->except(['show']);
     Route::post('/outlet-prices/products', [App\Http\Controllers\OutletPriceController::class, 'storeProduct'])->name('outlet-prices.products.store');
     Route::get('/outlet-prices/products/search', [App\Http\Controllers\OutletPriceController::class, 'searchProducts'])->middleware('throttle:120,1,search')->name('outlet-prices.products.search');

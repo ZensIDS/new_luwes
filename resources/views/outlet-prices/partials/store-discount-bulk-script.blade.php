@@ -6,14 +6,20 @@
         var urls = {
             options: @json(route('outlet-prices.store-discount.options', ['outlet_id' => $selectedOutletId])),
             preview: @json(route('outlet-prices.store-discount.preview')),
-            apply: @json(route('outlet-prices.store-discount.apply'))
+            apply: @json(route('outlet-prices.store-discount.apply')),
+            export: @json(route('outlet-prices.store-discount.export')),
+            schedules: @json(route('outlet-prices.store-discount.schedules', ['outlet_id' => $selectedOutletId])),
+            runDue: @json(route('outlet-prices.store-discount.run-due')),
+            cancel: @json(url('outlet-prices-bulk/store-discount/schedules')) + '/{id}/cancel?outlet_id=' + @json($selectedOutletId)
         };
+        var isSuper = @json(auth()->user()?->role === 'superadmin');
         var outletId = @json($selectedOutletId);
         var csrf = @json(csrf_token());
         var options = null;
         var applied = false;
-        var PREVIEW_PAGE_SIZE = 50; // baris per halaman di popup; CSV pratinjau berisi semua baris
+        var PREVIEW_PAGE_SIZE = 50; // baris per halaman di popup; Excel pratinjau berisi semua baris
         var previewRows = [];
+        var schedulePage = 1;
         var previewPage = 1;
 
         function esc(text) {
@@ -60,7 +66,10 @@
                 scope_value: scope === 'all' ? '' : $('#sd-scope-value').val(),
                 type: $('#sd-type').val(),
                 value: parseValue(),
-                overwrite: $('#sd-overwrite').val()
+                overwrite: $('#sd-overwrite').val(),
+                scope_label: scopeLabel(),
+                starts_on: isSuper ? $('#sd-starts').val() : '',
+                ends_on: isSuper ? $('#sd-ends').val() : ''
             };
         }
 
@@ -163,6 +172,12 @@
                 ', ' + data.same + ' sudah sama' +
                 ', ' + data.skipped_filled + ' dilewati karena Diskon Toko sudah terisi.</div>';
 
+            if (data.overwritten > 0 && isSuper && $('#sd-ends').val()) {
+                html += '<div class="alert alert-warning">' + data.overwritten +
+                    ' aturan sudah punya Diskon Toko dan akan ditimpa. Setelah periode selesai nilainya menjadi 0, bukan kembali ke nilai lama. ' +
+                    'Pilih "Lewati" bila diskon lama tidak boleh berubah.</div>';
+            }
+
             if (data.exceeds > 0) {
                 html += '<div class="alert alert-warning">' + data.exceeds +
                     ' produk memakai diskon nominal yang lebih besar dari Harga Aktif, jadi harganya akan menjadi Rp0. Periksa nilainya.</div>';
@@ -174,57 +189,142 @@
             if (rows.length) {
                 html += '<p style="margin-bottom:4px"><strong>Produk yang akan diubah</strong> (harga jual POS)' +
                     ' <a href="#" id="sd-preview-download" class="btn btn-default btn-xs" style="margin-left:6px">' +
-                    '<i class="fa fa-download"></i> Unduh pratinjau (CSV)</a></p>' +
+                    '<i class="fa fa-download"></i> Unduh pratinjau (Excel)</a></p>' +
                     '<div id="sd-preview-table"></div><div id="sd-preview-pager"></div>';
             }
 
             $('#sd-result').html(html + renderMissing(data));
             $('#sd-apply').prop('disabled', data.to_update < 1);
             if (rows.length) renderPreviewPage();
+        }
 
-            if (rows.length) {
-                var csv = [['Kode', 'Nama', 'Diskon Toko lama', 'Diskon Toko baru', 'Harga sebelum', 'Harga sesudah']]
-                    .concat(rows.map(function (r) {
-                        return [r.code, r.name, r.old_discount, r.new_discount, Math.round(r.old_price), Math.round(r.new_price)];
-                    }));
-                $('#sd-preview-download')
-                    .attr('href', csvUrl(csv))
-                    .attr('download', 'pratinjau-diskon-toko-massal-outlet' + outletId + '-' + stamp() + '.csv');
+        function hasDates() {
+            return isSuper && ($('#sd-starts').val() || $('#sd-ends').val());
+        }
+
+        function updateApplyLabel() {
+            $('#sd-apply').html('<i class="fa fa-check"></i> ' + (hasDates() ? 'Jadwalkan' : 'Terapkan'));
+        }
+
+        function formatDate(iso) {
+            if (!iso) return '';
+            var p = iso.split('-');
+            return p[2] + '/' + p[1] + '/' + p[0];
+        }
+
+        var STATUS_LABEL = {
+            scheduled: 'Menunggu mulai',
+            active: 'Berjalan',
+            ended: 'Selesai (diskon jadi 0)',
+            cancelled: 'Dibatalkan',
+            completed: 'Permanen (sudah diterapkan)'
+        };
+
+        function discountLabel(type, value) {
+            var n = Number(value) || 0;
+            return type === 'percentage' ? n.toLocaleString('id-ID') + '%' : money(n);
+        }
+
+        function periodLabel(s) {
+            return formatDate(s.starts_on) + (s.ends_on ? ' – ' + formatDate(s.ends_on) : ' – tanpa batas');
+        }
+
+        function renderSchedules(data) {
+            $('#sd-pending').toggle(data.pending > 0);
+            if (data.pending > 0) {
+                $('#sd-pending-badge').text(data.pending).show();
+            } else {
+                $('#sd-pending-badge').hide();
             }
+
+            if (!data.schedules.length) {
+                $('#sd-schedules').html('<span class="text-muted small">Belum ada jadwal.</span>');
+                return;
+            }
+
+            $('#sd-schedules').html(
+                '<div class="table-responsive"><table class="table table-bordered table-condensed sd-table"><thead><tr>' +
+                '<th>Cakupan</th><th>Diskon</th><th>Periode</th><th>Status</th><th class="sd-num">Aturan</th><th></th></tr></thead><tbody>' +
+                data.schedules.map(function (s) {
+                    var note = '';
+                    if (s.status === 'ended' || s.status === 'cancelled') {
+                        note = '<br><small class="text-muted">' + s.restored_count + ' aturan diset 0</small>';
+                    }
+                    var action = (s.status === 'scheduled' || s.status === 'active')
+                        ? '<button type="button" class="btn btn-default btn-xs sd-cancel" data-id="' + s.id + '" data-status="' + s.status + '">' +
+                          (s.status === 'active' ? 'Akhiri sekarang' : 'Batalkan') + '</button>'
+                        : '';
+                    return '<tr><td>' + esc(s.scope_label) + '</td>' +
+                        '<td class="sd-num">' + esc(discountLabel(s.type, s.value)) + '</td>' +
+                        '<td style="white-space:nowrap">' + esc(periodLabel(s)) + '</td>' +
+                        '<td>' + esc(STATUS_LABEL[s.status] || s.status) + note + '</td>' +
+                        '<td class="sd-num">' + s.rule_count + '</td><td>' + action + '</td></tr>';
+                }).join('') + '</tbody></table></div>' + schedulePager(data));
         }
 
-        function csvCell(value) {
-            return '"' + String(value == null ? '' : value).replace(/"/g, '""') + '"';
+        function schedulePager(data) {
+            var info = '<span class="text-muted small">Halaman ' + data.page + ' dari ' + data.last_page +
+                ' — ' + data.total.toLocaleString('id-ID') + ' jadwal' + (data.total >= 30 ? ' terbaru' : '') + '</span>';
+            if (data.last_page < 2) return info;
+
+            var items = '<li class="' + (data.page === 1 ? 'disabled' : '') + '"><a href="#" class="sd-sched-page" data-page="' + (data.page - 1) + '">&lsaquo; Sebelumnya</a></li>';
+            pageList(data.page, data.last_page).forEach(function (n) {
+                items += n === '…'
+                    ? '<li class="disabled"><span>…</span></li>'
+                    : '<li class="' + (n === data.page ? 'active' : '') + '"><a href="#" class="sd-sched-page" data-page="' + n + '">' + n + '</a></li>';
+            });
+            items += '<li class="' + (data.page === data.last_page ? 'disabled' : '') + '"><a href="#" class="sd-sched-page" data-page="' + (data.page + 1) + '">Berikutnya &rsaquo;</a></li>';
+
+            return info + '<ul class="pagination pagination-sm" style="display:block;margin:6px 0 0">' + items + '</ul>';
         }
 
-        // CSV dibuat di browser dari data yang sama (tidak ada beban server tambahan).
-        function csvUrl(rows) {
-            // Kolom Kode yang hanya berisi angka ditulis sebagai teks (="123") supaya Excel tidak mengubahnya
-            // menjadi 4.89714E+12 atau membuang nol di depan.
-            var csv = '\ufeffsep=;\r\n' + rows.map(function (r, rowIndex) {
-                return r.map(function (value, col) {
-                    return (rowIndex > 0 && col === 0 && /^[0-9]+$/.test(String(value)))
-                        ? '"=""' + value + '"""'
-                        : csvCell(value);
-                }).join(';');
-            }).join('\r\n');
-            return URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));
+        function loadSchedules(page) {
+            if (!isSuper) return;
+            if (page) schedulePage = page;
+            $.getJSON(urls.schedules + '&page=' + schedulePage).done(function (data) {
+                // Halaman terakhir bisa kosong setelah data berkurang: mundur satu halaman.
+                if (!data.schedules.length && schedulePage > 1) {
+                    return loadSchedules(Math.max(1, data.last_page));
+                }
+                schedulePage = data.page;
+                renderSchedules(data);
+            }).fail(function () {
+                $('#sd-schedules').html('<span class="text-danger small">Daftar jadwal gagal dimuat.</span>');
+            });
         }
 
-        function stamp() {
-            return new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+        // File Excel berkop dibuat di server dari baris yang sama dengan yang tampil di popup.
+        var changeRows = [];
+
+        function downloadExcel(kind, rows) {
+            var $form = $('<form method="POST" target="_blank" style="display:none"></form>').attr('action', urls.export);
+            $.each({_token: csrf, outlet_id: outletId, kind: kind, scope_label: scopeLabel(), rows: JSON.stringify(rows)}, function (name, value) {
+                $('<input type="hidden">').attr('name', name).val(value).appendTo($form);
+            });
+            $form.appendTo('body').submit().remove();
         }
 
         function buildDownload(changes) {
-            var rows = [['Kode', 'Nama', 'Tipe lama', 'Nilai lama', 'Tipe baru', 'Nilai baru']]
-                .concat(changes.map(function (c) {
-                    return [c.code, c.name, c.old_type, c.old_value, c.new_type, c.new_value];
-                }));
-            $('#sd-download')
-                .attr('href', csvUrl(rows))
-                .attr('download', 'diskon-toko-massal-outlet' + outletId + '-' + stamp() + '.csv')
-                .show();
+            changeRows = changes.map(function (c) {
+                return {
+                    code: c.code,
+                    name: c.name,
+                    old_discount: c.old_type ? discountLabel(c.old_type, c.old_value) : '-',
+                    new_discount: discountLabel(c.new_type, c.new_value)
+                };
+            });
+            $('#sd-download').show();
         }
+
+        $('#sd-download').on('click', function (event) {
+            event.preventDefault();
+            downloadExcel('changes', changeRows);
+        });
+
+        $modal.on('click', '#sd-preview-download', function (event) {
+            event.preventDefault();
+            downloadExcel('preview', previewRows);
+        });
 
         function request(url, done, $button) {
             clearResult();
@@ -261,12 +361,32 @@
         $('#sd-apply').on('click', function () {
             var data = payload();
             var text = (data.type === 'percentage' ? data.value + '%' : money(data.value));
-            if (!window.confirm('Terapkan Diskon Toko ' + text + ' ke ' + scopeLabel() + '?\n\n' +
-                'Harga jual POS produk yang terkena akan berubah. Tidak bisa dibatalkan otomatis; ' +
-                'unduh daftar perubahan setelah proses selesai.')) {
+            var confirmText = hasDates()
+                ? 'Jadwalkan Diskon Toko ' + text + ' ke ' + scopeLabel() + '?\n\n' +
+                  'Periode: ' + (formatDate($('#sd-starts').val()) || 'hari ini') + ' – ' + (formatDate($('#sd-ends').val()) || 'tanpa batas') + '.\n' +
+                  'Setelah tanggal sampai, Diskon Toko menjadi 0.'
+                : 'Terapkan Diskon Toko ' + text + ' ke ' + scopeLabel() + '?\n\n' +
+                  'Harga jual POS produk yang terkena akan berubah. Tidak bisa dibatalkan otomatis; ' +
+                  'unduh daftar perubahan setelah proses selesai.';
+            if (!window.confirm(confirmText)) {
                 return;
             }
             request(urls.apply, function (result) {
+                if (result.scheduled) {
+                    var sch = result.schedule;
+                    var running = sch.status === 'active' || sch.status === 'completed';
+                    applied = running;
+                    if (running && result.changes.length) buildDownload(result.changes);
+                    $('#sd-apply').prop('disabled', true);
+                    $('#sd-result').html('<div class="alert alert-success"><strong>' +
+                        (running ? 'Jadwal dibuat dan sudah berjalan.' : 'Jadwal dibuat.') + '</strong> ' +
+                        esc(sch.scope_label) + ' — ' + esc(discountLabel(sch.type, sch.value)) + ', periode ' + esc(periodLabel(sch)) + '.' +
+                        (running ? '<br>' + sch.rule_count + ' aturan harga diubah.' :
+                            '<br>Diskon mulai berlaku pada tanggal mulai. Sampai saat itu harga tidak berubah.') +
+                        (sch.ends_on ? '<br>Setelah ' + esc(formatDate(sch.ends_on)) + ' Diskon Toko menjadi 0.' : '') + '</div>');
+                    loadSchedules();
+                    return;
+                }
                 applied = true;
                 buildDownload(result.changes);
                 $('#sd-apply').prop('disabled', true);
@@ -278,16 +398,61 @@
         });
 
         // Input berubah = pratinjau lama tidak berlaku lagi.
-        $('#sd-scope, #sd-scope-value, #sd-type, #sd-value, #sd-overwrite').on('change input', clearResult);
+        $('#sd-scope, #sd-scope-value, #sd-type, #sd-value, #sd-overwrite, #sd-starts, #sd-ends').on('change input', clearResult);
+        $('#sd-starts, #sd-ends').on('change', updateApplyLabel);
+
+        $modal.on('click', '.sd-sched-page', function (event) {
+            event.preventDefault();
+            if ($(this).closest('li').hasClass('disabled')) return;
+            loadSchedules(parseInt($(this).data('page'), 10) || 1);
+        });
+
+        $modal.on('click', '.sd-cancel', function () {
+            var $btn = $(this);
+            var active = $btn.data('status') === 'active';
+            if (!window.confirm(active
+                ? 'Akhiri jadwal ini sekarang? Diskon Toko diset 0.'
+                : 'Batalkan jadwal ini? Harga belum berubah dan tidak akan diubah.')) {
+                return;
+            }
+            $btn.prop('disabled', true);
+            $.post(urls.cancel.replace('{id}', $btn.data('id')), {_token: csrf}).done(function () {
+                if (active) applied = true; // harga berubah kembali: muat ulang halaman saat popup ditutup
+                loadSchedules();
+            }).fail(function (xhr) {
+                showError((xhr.responseJSON || {}).message || 'Jadwal gagal diubah.');
+                $btn.prop('disabled', false);
+            });
+        });
+
+        $('#sd-run-due').on('click', function () {
+            var $btn = $(this).prop('disabled', true);
+            $.post(urls.runDue, {_token: csrf}).done(function (r) {
+                if (r.started || r.ended) applied = true;
+                loadSchedules();
+            }).fail(function () {
+                showError('Jadwal gagal dijalankan.');
+            }).always(function () {
+                $btn.prop('disabled', false);
+            });
+        });
         $('#sd-scope').on('change', fillScopeValues);
         $('#sd-type').on('change', function () {
             $('#sd-prefix').text($(this).val() === 'percentage' ? '%' : 'Rp');
         });
 
+        if (isSuper) {
+            $.getJSON(urls.schedules).done(function (data) {
+                if (data.pending > 0) $('#sd-pending-badge').text(data.pending).show();
+            });
+        }
+
         $modal.on('show.bs.modal', function () {
             applied = false;
             clearResult();
             $('#sd-download').hide();
+            updateApplyLabel();
+            loadSchedules(1);
             loadOptions();
         });
         // Setelah diterapkan, muat ulang halaman supaya tabel menampilkan Diskon Toko yang baru.
