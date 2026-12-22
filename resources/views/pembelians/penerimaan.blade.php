@@ -384,7 +384,14 @@
     restoreDraft();
     $(document).on('input change', '.input-expired, .input-qty', saveDraft);
 
-    $('form').on('submit', function() {
+    $('form').on('submit', function(e) {
+        // Checkbox nonaktif = autosave masih berjalan; tunggu dulu supaya tidak tersimpan dua kali.
+        if ($(this).find('.chk-autosave:disabled').length) {
+            e.preventDefault();
+            alert('Masih menyimpan item. Tunggu sebentar lalu klik simpan lagi.');
+            return;
+        }
+
         $(this).find('.chk-autosave').each(function() {
             let $chk = $(this);
             let rowIndex = $chk.data('row-index');

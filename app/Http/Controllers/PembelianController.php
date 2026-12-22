@@ -896,6 +896,9 @@ class PembelianController extends Controller
 
         DB::beginTransaction();
         try {
+            // Kunci PO: simpan form dan autosave untuk PO yang sama diproses bergantian.
+            Pembelian::whereKey($pembelian->id)->lockForUpdate()->first();
+
             // Handle photo upload
             $photoPath = $pembelian->receipt_photo;
             if ($request->hasFile('receipt_photo')) {
@@ -928,6 +931,14 @@ class PembelianController extends Controller
                 $qtyDiterima = (int) $itemData['qty_diterima'];
                 $sku = trim($itemData['sku']);
                 $expiredAt = ! empty($itemData['expired_at']) ? $itemData['expired_at'] : null;
+
+                // Halaman belum tahu barang ini sudah diterima (autosave belum dibalas / tab lama):
+                // jangan buat batch dan movement kedua.
+                if (empty($itemData['stock_id']) && Stock::where('pembelian_id', $pembelian->id)
+                    ->where('product_id', $itemData['product_id'])
+                    ->lockForUpdate()->first()) {
+                    continue;
+                }
 
                 $product = $productsById[$itemData['product_id']] ?? null;
                 $pembelianProduct = $pembelian->pembelianProducts()
@@ -1106,6 +1117,19 @@ class PembelianController extends Controller
             $qtyDiterima = (int) $validated['qty_diterima'];
             $sku         = trim($validated['sku']);
             $expiredAt   = !empty($validated['expired_at']) ? $validated['expired_at'] : null;
+
+            Pembelian::whereKey($pembelian->id)->lockForUpdate()->first();
+
+            // Sudah pernah diterima tapi request tidak membawa stock_id: pakai batch yang ada.
+            if (empty($validated['stock_id'])) {
+                $existing = Stock::where('pembelian_id', $pembelian->id)
+                    ->where('product_id', $validated['product_id'])
+                    ->lockForUpdate()->first();
+                if ($existing) {
+                    $validated['stock_id'] = $existing->id;
+                    $sku = $existing->sku;
+                }
+            }
 
             $product = Product::findOrFail($validated['product_id']);
 
