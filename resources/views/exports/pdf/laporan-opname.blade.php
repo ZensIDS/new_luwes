@@ -10,6 +10,11 @@
     <div class="report-title">LAPORAN STOK OPNAME &amp; ADJUSTMENT</div>
     <div class="report-periode">Periode: {{ \Carbon\Carbon::parse($mulai)->isoFormat('DD MMMM YYYY') }} &ndash;
         {{ \Carbon\Carbon::parse($selesai)->isoFormat('DD MMMM YYYY') }}</div>
+    @php
+        $opname = app(\App\Services\OpnameHpp::class);
+        $storeHpp = $opname->fromStore($adjustments->pluck('product_id'));
+        $totalNilai = 0;
+    @endphp
     <table>
         <thead>
             <tr>
@@ -23,6 +28,8 @@
                 <th style="width:6%">Stok Fisik</th>
                 <th style="width:5%">Selisih</th>
                 <th style="width:6%">Qty Adjust</th>
+                <th style="width:7%">HPP</th>
+                <th style="width:8%">Nilai Selisih</th>
                 <th style="width:10%">Alasan</th>
                 <th style="width:7%">Status</th>
                 <th style="width:9%">Keterangan</th>
@@ -55,15 +62,29 @@
                         @php $adjQty = $adj->qty_adjustment ?? $selisih; $k = $adj->product?->konversiDisplay(abs($adjQty)); @endphp
                         {{ $adjQty }}@if($k && $k !== '-') <br><small>({{ $k }})</small>@endif
                     </td>
+                    @php
+                        $hppItem = $opname->resolve($storeHpp, (int) $adj->product_id, $adj->stock?->harga_beli, $adj->product?->harga_beli);
+                        $nilai = (float) $adj->quantity * $hppItem;
+                        $totalNilai += $nilai;
+                    @endphp
+                    <td class="tc">{{ $hppItem ? number_format($hppItem, 0, ',', '.') : '-' }}</td>
+                    <td class="tc">{{ number_format($nilai, 0, ',', '.') }}</td>
                     <td>{{ $adj->reason ?? '-' }}</td>
                     <td class="tc">{{ ucfirst($adj->status ?? '-') }}</td>
                     <td>{{ $adj->notes ?? '-' }}</td>
                 </tr>
             @empty
                 <tr>
-                    <td colspan="13" class="tc">Tidak ada data</td>
+                    <td colspan="15" class="tc">Tidak ada data</td>
                 </tr>
             @endforelse
+            @if ($adjustments->isNotEmpty())
+                <tr>
+                    <td colspan="11"><strong>Total Nilai Selisih (Rp)</strong></td>
+                    <td class="tc"><strong>{{ number_format($totalNilai, 0, ',', '.') }}</strong></td>
+                    <td colspan="3"></td>
+                </tr>
+            @endif
         </tbody>
     </table>
 </body>

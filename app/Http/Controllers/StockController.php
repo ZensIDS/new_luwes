@@ -362,14 +362,18 @@ class StockController extends Controller
             $query->whereHas('product', fn($q) => $q->where('lokasi', $lokasi));
         }
 
-        $stocks = $query->get()
+        $hpp = app(\App\Services\OpnameHpp::class);
+        $rows = $query->get();
+        $storeHpp = $hpp->fromStore($rows->pluck('product_id'));
+
+        $stocks = $rows
             ->filter(fn($stock) => $stock->product !== null) // produk sudah dihapus -> skip dari opname
             // Urut abjad berdasarkan nama produk (natural & tidak peka huruf besar/kecil:
             // "Gula 2" sebelum "Gula 10"), lalu SKU/batch, lalu id sebagai penentu terakhir.
             ->sort(fn($a, $b) => strnatcasecmp($a->product->name ?? '', $b->product->name ?? '')
                 ?: strnatcasecmp((string) $a->sku, (string) $b->sku)
                 ?: $a->id <=> $b->id)
-            ->map(function ($stock) {
+            ->map(function ($stock) use ($hpp, $storeHpp) {
                 return [
                     'id'            => $stock->id,
                     'product_id'    => $stock->product_id,
@@ -377,7 +381,7 @@ class StockController extends Controller
                     'product_code'  => $stock->product->code,
                     'sku'           => $stock->sku,
                     'satuan'        => $stock->product->satuan ?? 'pcs',
-                    'harga_beli'    => $stock->harga_beli,
+                    'harga_beli'    => $hpp->resolve($storeHpp, $stock->product_id, $stock->harga_beli, $stock->product->harga_beli) ?: null,
                     'qty'           => $stock->qty,
                     'qty_reserved'  => $stock->qty_reserved,
                     'qty_available' => $stock->qty_available,
@@ -540,6 +544,11 @@ class StockController extends Controller
             ->values();
 
         $date = date('Y-m-d');
+
+        // HPP dari toko (diisi di memori saja, tidak disimpan).
+        $hpp = app(\App\Services\OpnameHpp::class);
+        $storeHpp = $hpp->fromStore($stocks->pluck('product_id'));
+        $stocks->each(fn ($s) => $s->harga_beli = $hpp->resolve($storeHpp, $s->product_id, $s->harga_beli, $s->product->harga_beli) ?: null);
 
         return Excel::download(
             new StockOpnameTemplateExport($stocks, $date, $settings),
