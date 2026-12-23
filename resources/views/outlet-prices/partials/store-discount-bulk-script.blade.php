@@ -8,6 +8,7 @@
             preview: @json(route('outlet-prices.store-discount.preview')),
             apply: @json(route('outlet-prices.store-discount.apply')),
             export: @json(route('outlet-prices.store-discount.export')),
+            printLabels: @json(route('cashier.print.products')),
             schedules: @json(route('outlet-prices.store-discount.schedules', ['outlet_id' => $selectedOutletId])),
             runDue: @json(route('outlet-prices.store-discount.run-due')),
             cancel: @json(url('outlet-prices-bulk/store-discount/schedules')) + '/{id}/cancel?outlet_id=' + @json($selectedOutletId)
@@ -244,7 +245,7 @@
 
             $('#sd-schedules').html(
                 '<div class="table-responsive"><table class="table table-bordered table-condensed sd-table"><thead><tr>' +
-                '<th>Cakupan</th><th>Diskon</th><th>Periode</th><th>Status</th><th class="sd-num">Aturan</th><th></th></tr></thead><tbody>' +
+                '<th>Cakupan</th><th>Diskon</th><th>Periode</th><th>Status</th><th class="sd-num">Aturan</th><th>Aksi</th><th>Cetak label</th></tr></thead><tbody>' +
                 data.schedules.map(function (s) {
                     var note = '';
                     if (s.status === 'ended' || s.status === 'cancelled') {
@@ -254,11 +255,18 @@
                         ? '<button type="button" class="btn btn-default btn-xs sd-cancel" data-id="' + s.id + '" data-status="' + s.status + '">' +
                           (s.status === 'active' ? 'Akhiri sekarang' : 'Batalkan') + '</button>'
                         : '';
+                    var print = '';
+                    if (s.status === 'active' || s.status === 'completed') {
+                        [['68', 'Label 68 mm'], ['100', 'A4 (label 68 mm)']].forEach(function (p) {
+                            print += '<button type="button" class="btn bg-purple btn-xs sd-print-labels" data-id="' + s.id +
+                                '" data-paper="' + p[0] + '" style="display:block; width:100%; margin:2px 0"><i class="fa fa-print"></i> ' + p[1] + '</button>';
+                        });
+                    }
                     return '<tr><td>' + esc(s.scope_label) + '</td>' +
                         '<td class="sd-num">' + esc(discountLabel(s.type, s.value)) + '</td>' +
                         '<td style="white-space:nowrap">' + esc(periodLabel(s)) + '</td>' +
                         '<td>' + esc(STATUS_LABEL[s.status] || s.status) + note + '</td>' +
-                        '<td class="sd-num">' + s.rule_count + '</td><td>' + action + '</td></tr>';
+                        '<td class="sd-num">' + s.rule_count + '</td><td>' + action + '</td><td style="white-space:nowrap">' + (print || '-') + '</td></tr>';
                 }).join('') + '</tbody></table></div>' + schedulePager(data));
         }
 
@@ -324,6 +332,16 @@
         $modal.on('click', '#sd-preview-download', function (event) {
             event.preventDefault();
             downloadExcel('preview', previewRows);
+        });
+
+        // Sama dengan "Cetak label terpilih" di halaman utama, tetapi isinya semua produk cakupan jadwal.
+        $modal.on('click', '.sd-print-labels', function () {
+            var $form = $('<form method="POST" target="_blank" style="display:none"></form>').attr('action', urls.printLabels);
+            $.each({_token: csrf, print: 1, outlet_id: outletId, schedule_id: $(this).data('id'),
+                mode: 'warna', paper: $(this).data('paper')}, function (name, value) {
+                $('<input type="hidden">').attr('name', name).val(value).appendTo($form);
+            });
+            $form.appendTo('body').submit().remove();
         });
 
         function request(url, done, $button) {
