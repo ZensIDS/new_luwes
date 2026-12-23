@@ -29,6 +29,8 @@ class StockOpnameExport extends BaseLaporanTokoExport
     private const COL_FISIK = 8;
     private const COL_SELISIH = 9;
     private const COL_ADJUST = 10;
+    private const COL_HPP = 11;
+    private const COL_NILAI = 12;
 
     public function __construct(private readonly Request $request) {}
 
@@ -58,6 +60,8 @@ class StockOpnameExport extends BaseLaporanTokoExport
             ['h' => 'Stok Fisik', 'fmt' => Theme::FMT_NUMBER],
             ['h' => 'Selisih', 'fmt' => Theme::FMT_NUMBER],
             ['h' => 'Qty Adjust', 'fmt' => Theme::FMT_NUMBER],
+            ['h' => 'HPP (Rp)', 'fmt' => Theme::FMT_NUMBER],
+            ['h' => 'Nilai Selisih (Rp)', 'fmt' => Theme::FMT_NUMBER],
             ['h' => 'Konversi Stok Sistem'],
             ['h' => 'Lokasi'],
             ['h' => 'Alasan', 'max' => 30, 'wrap' => true],
@@ -86,6 +90,9 @@ class StockOpnameExport extends BaseLaporanTokoExport
             $query->whereHas('product', fn ($q) => $q->where('lokasi', $lokasi));
         }
 
+        $hpp = app(\App\Services\OpnameHpp::class);
+        $storeHpp = $hpp->fromStore((clone $query)->reorder()->pluck('stock_adjustments.product_id'));
+
         foreach ($query->lazy(2000) as $a) {
             $sistem = (float) ($a->system_qty ?? 0);
             $fisik = (float) ($a->physical_qty ?? 0);
@@ -109,7 +116,8 @@ class StockOpnameExport extends BaseLaporanTokoExport
             $cells = array_filter([
                 self::COL_SELISIH => $tone,
                 self::COL_ADJUST => $adjustTone,
-                14 => Status::cell($a->status ?? 'Selesai'),
+                self::COL_NILAI => $adjustTone,
+                16 => Status::cell($a->status ?? 'Selesai'),
             ]);
 
             $w->row([
@@ -123,6 +131,8 @@ class StockOpnameExport extends BaseLaporanTokoExport
                 $fisik,
                 $selisihFormula,
                 $adjust,
+                $hpp->resolve($storeHpp, (int) $a->product_id, $a->stock?->harga_beli, $a->product?->harga_beli),
+                SheetWriter::f($w->ref(self::COL_ADJUST).'*'.$w->ref(self::COL_HPP)),
                 Konversi::of($a->product, $sistem),
                 $a->product?->lokasi,
                 $a->reason,
@@ -137,15 +147,20 @@ class StockOpnameExport extends BaseLaporanTokoExport
         if ($first !== null && $last >= $first) {
             $range = $w->col(self::COL_ADJUST).$first.':'.$w->col(self::COL_ADJUST).$last;
 
+            $nilai = $w->col(self::COL_NILAI).$first.':'.$w->col(self::COL_NILAI).$last;
+
             // Ringkasan dengan rumus. SUMIF mengikuti seluruh data (tidak berubah saat difilter).
             $w->totalRow('Total Penyesuaian Masuk', [
                 self::COL_ADJUST => SheetWriter::f('SUMIF('.$range.',">0")'),
+                self::COL_NILAI => SheetWriter::f('SUMIF('.$nilai.',">0")'),
             ], ['grand' => true, 'label_col' => 3]);
             $w->totalRow('Total Penyesuaian Keluar', [
                 self::COL_ADJUST => SheetWriter::f('-SUMIF('.$range.',"<0")'),
+                self::COL_NILAI => SheetWriter::f('-SUMIF('.$nilai.',"<0")'),
             ], ['label_col' => 3]);
             $w->totalRow('Selisih Bersih (Masuk - Keluar)', [
                 self::COL_ADJUST => SheetWriter::f($w->col(self::COL_ADJUST).($last + 1).'-'.$w->col(self::COL_ADJUST).($last + 2)),
+                self::COL_NILAI => SheetWriter::f($w->col(self::COL_NILAI).($last + 1).'-'.$w->col(self::COL_NILAI).($last + 2)),
             ], ['label_col' => 3]);
         }
     }
