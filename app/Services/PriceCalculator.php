@@ -56,6 +56,9 @@ class PriceCalculator
             ];
         }
 
+        // Diskon berjangka yang berlaku menimpa Disc Reg / Disc Tambahan 1 aturan permanen.
+        $rule = app(PricePromoOverlay::class)->apply($rule);
+
         $taxType = $rule->pajak_type ?: 'nominal';
         $taxValue = (float) ($rule->pajak_value ?? 0);
         $taxAmount = $this->additionAmount($hpp, $taxType, $taxValue);

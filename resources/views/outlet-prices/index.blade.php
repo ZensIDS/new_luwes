@@ -411,6 +411,7 @@
     </section>
     @if ($selectedOutletId)
         @include('outlet-prices.partials.store-discount-bulk-modal')
+        @include('outlet-prices.partials.price-promos')
     @endif
 @endsection
 

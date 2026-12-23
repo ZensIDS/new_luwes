@@ -120,7 +120,7 @@ return [
         'produk_stok' => [
             'label' => 'Produk & Stok',
             'tables' => [
-                'products', 'product_supplier', 'product_minimum_adjustments', 'outlet_prices', 'stocks', 'owner_stocks',
+                'products', 'product_supplier', 'product_minimum_adjustments', 'outlet_prices', 'outlet_price_promos', 'stocks', 'owner_stocks',
                 'stock_movements', 'stock_adjustments', 'product_imports', 'product_import_failures', 'reviews',
             ],
         ],

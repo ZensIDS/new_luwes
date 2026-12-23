@@ -42,6 +42,27 @@ class CashierPrintController extends Controller
                 ->values();
             $selectAll = false;
         }
+        // Cetak label diskon berjangka: satu promo (promo_id) atau semua yang mulai pada satu tanggal.
+        $overlay = app(\App\Services\PricePromoOverlay::class);
+        $priceDate = null;
+        $fromPromo = $request->filled('promo_id') || $request->filled('promo_date');
+        if ($fromPromo) {
+            $promos = \App\Models\OutletPricePromo::where('outlet_id', $outletId)
+                ->whereDate('ends_on', '>=', today()->toDateString())
+                ->when($request->filled('promo_id'),
+                    fn ($q) => $q->where('id', $request->integer('promo_id')),
+                    fn ($q) => $q->whereDate('starts_on', $request->input('promo_date')))
+                ->get();
+            abort_if($promos->isEmpty(), 422, 'Diskon berjangka tidak ditemukan atau sudah selesai.');
+            $priceDate = $promos->first()->starts_on->max(today())->toDateString();
+            $selectedIds = $promos->pluck('product_id')->unique()->values();
+            $selectAll = false;
+        }
+        // Jadwal yang belum mulai: harga dihitung per tanggal mulainya.
+        if ($fromSchedule && $schedule->status === 'scheduled') {
+            $priceDate = $schedule->starts_on->max(today())->toDateString();
+        }
+        $overlay->useDate($priceDate);
         $printing = $request->boolean('print')
             && ($selectAll || $selectedIds->isNotEmpty());
 
@@ -68,9 +89,10 @@ class CashierPrintController extends Controller
         }
 
         $relations = [
-            'outletPrices' => function ($priceQuery) use ($outletId) {
+            'outletPrices' => function ($priceQuery) use ($outletId, $priceDate) {
                 if ($outletId) {
-                    $priceQuery->where('outlet_id', $outletId)->currentlyActive();
+                    $priceQuery->where('outlet_id', $outletId)
+                        ->currentlyActive($priceDate ? \Illuminate\Support\Carbon::parse($priceDate) : null);
                 } else {
                     $priceQuery->whereRaw('1 = 0');
                 }
@@ -86,7 +108,7 @@ class CashierPrintController extends Controller
                 ->orderBy('created_at');
         }
 
-        if (! ($printing && ($selectAll || $fromSchedule))) {
+        if (! ($printing && ($selectAll || $fromSchedule || $fromPromo))) {
             $query->limit($printing ? 1000 : 100);
         }
 
@@ -97,7 +119,33 @@ class CashierPrintController extends Controller
         // Label dari jadwal: hanya produk yang aturan aktifnya memakai Diskon Toko jadwal itu, dan HPP
         // dihitung sama seperti pratinjau supaya harga label = "Harga sesudah".
         $scheduleHpp = [];
-        if ($fromSchedule) {
+        if ($fromPromo) {
+            $products = $products->filter(fn (Product $product) => $product->outletPrices->isNotEmpty())->values();
+            abort_if($products->isEmpty(), 422, 'Produk belum punya barcode atau aturan harga permanen yang aktif.');
+            $scheduleHpp = app(\App\Services\LatestHpp::class)->forProducts($outletId, $products->pluck('id'));
+        }
+        // Harga tanggal mendatang (label jadwal maupun berjangka): sertakan Diskon Toko yang sudah dijadwalkan.
+        if ($outletId && $priceDate && $priceDate > today()->toDateString()) {
+            app(\App\Services\OutletPriceStoreDiscountScheduler::class)->simulate(
+                (int) $outletId,
+                $priceDate,
+                $products->mapWithKeys(fn (Product $p) => [$p->id => $p->outletPrices->first()])->filter()
+            );
+        }
+        if ($fromSchedule && $schedule->status === 'scheduled') {
+            $inScope = app(OutletPriceStoreDiscountBulk::class)
+                ->matchingRules($schedule->outlet_id, $schedule->scope, $schedule->scope_value)
+                ->pluck('product_id')->flip();
+            $products = $products->filter(function (Product $product) use ($schedule, $inScope) {
+                $rule = $product->outletPrices->first();
+
+                return $rule && $inScope->has($product->id)
+                    && ($rule->disc_toko_type ?: 'nominal') === $schedule->type
+                    && abs((float) $rule->disc_toko_value - $schedule->value) < 0.005;
+            })->values();
+            abort_if($products->isEmpty(), 422, 'Tidak ada produk yang akan memakai Diskon Toko dari jadwal ini.');
+            $scheduleHpp = app(\App\Services\LatestHpp::class)->forProducts($outletId, $products->pluck('id'));
+        } elseif ($fromSchedule) {
             $products = $products->filter(function (Product $product) use ($schedule) {
                 $rule = $product->outletPrices->first();
 
@@ -109,7 +157,16 @@ class CashierPrintController extends Controller
             $scheduleHpp = app(\App\Services\LatestHpp::class)->forProducts($outletId, $products->pluck('id'));
         }
 
-        $products->each(function (Product $product) use ($calculator, $request, $scheduleHpp) {
+        $schedulePeriod = null;
+        if ($fromSchedule) {
+            $schedulePeriod = $schedule->ends_on
+                ? $schedule->starts_on->format('d/m/y') . ' - ' . $schedule->ends_on->format('d/m/y')
+                : 'Mulai ' . $schedule->starts_on->format('d/m/y');
+        }
+
+        $products->each(function (Product $product) use ($calculator, $request, $scheduleHpp, $overlay, $outletId, $schedulePeriod) {
+            $product->setAttribute('print_period', $schedulePeriod
+                ?? ($outletId ? $overlay->find((int) $outletId, (int) $product->id)?->periodLabel() : null));
             $rule = $product->relationLoaded('outletPrices') ? $product->outletPrices->first() : null;
             $hpp = $scheduleHpp[$product->id] ?? app(\App\Services\LatestHpp::class)->fromLoaded(
                 $product->relationLoaded('ownerStocks') ? $product->ownerStocks : null,
@@ -148,16 +205,7 @@ class CashierPrintController extends Controller
             return $promoA <=> $promoB ?: strcasecmp((string) $a->name, (string) $b->name);
         })->values();
 
-        // Periode diskon di label (hanya cetak dari jadwal).
-        $promoPeriod = null;
-        if ($fromSchedule) {
-            $promoPeriod = $schedule->ends_on
-                ? $schedule->starts_on->format('d/m/y') . ' - ' . $schedule->ends_on->format('d/m/y')
-                : 'Mulai ' . $schedule->starts_on->format('d/m/y');
-        }
-
         return view('cashier.print-products', [
-            'promoPeriod' => $promoPeriod,
             'products' => $products,
             'printItems' => $printing ? $products : collect(),
             'outlets' => OutletAccess::outlets(),

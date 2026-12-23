@@ -256,7 +256,7 @@
                           (s.status === 'active' ? 'Akhiri sekarang' : 'Batalkan') + '</button>'
                         : '';
                     var print = '';
-                    if (s.status === 'active' || s.status === 'completed') {
+                    if (s.status === 'scheduled' || s.status === 'active' || s.status === 'completed') {
                         [['68', 'Label 68 mm'], ['100', 'A4 (label 68 mm)']].forEach(function (p) {
                             print += '<button type="button" class="btn bg-purple btn-xs sd-print-labels" data-id="' + s.id +
                                 '" data-paper="' + p[0] + '" style="display:block; width:100%; margin:2px 0"><i class="fa fa-print"></i> ' + p[1] + '</button>';

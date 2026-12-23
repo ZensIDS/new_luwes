@@ -202,6 +202,46 @@ class OutletPriceStoreDiscountScheduler
         return Schedule::query()->where('status', 'scheduled')->whereDate('starts_on', '<=', Carbon::today())->orderBy('starts_on');
     }
 
+    /**
+     * Perkirakan Diskon Toko tiap produk pada tanggal mendatang, mengikuti urutan penjadwal
+     * (yang selesai diproses dulu, lalu yang mulai). Aturan hanya diubah di memori, TIDAK disimpan.
+     *
+     * @param  \Illuminate\Support\Collection<int,\App\Models\OutletPrice>  $rules  dikunci dengan product_id
+     */
+    public function simulate(int $outletId, string $date, $rules): void
+    {
+        $events = [];
+        foreach (Schedule::where('outlet_id', $outletId)->whereIn('status', ['scheduled', 'active'])->get() as $s) {
+            $starts = $s->starts_on->toDateString();
+            if ($s->status === 'scheduled' && $starts <= $date) {
+                $events[] = [$starts, 1, $s->id, $s];
+            }
+            $resetOn = $s->ends_on?->copy()->addDay()->toDateString();
+            if ($resetOn && $resetOn <= $date) {
+                $events[] = [$resetOn, 0, $s->id, $s];
+            }
+        }
+        usort($events, fn ($a, $b) => [$a[0], $a[1], $a[2]] <=> [$b[0], $b[1], $b[2]]);
+
+        foreach ($events as [, $isStart, , $s]) {
+            $inScope = $this->bulk->matchingRules($outletId, $s->scope, $s->scope_value)->pluck('product_id')->flip();
+            foreach ($rules as $productId => $rule) {
+                if (! $inScope->has($productId)) {
+                    continue;
+                }
+                $old = (float) $rule->disc_toko_value;
+                if ($isStart) {
+                    if ($s->overwrite || $old <= 0) {
+                        $rule->disc_toko_type = $s->type;
+                        $rule->disc_toko_value = $s->value;
+                    }
+                } elseif (($rule->disc_toko_type ?: 'nominal') === $s->type && abs($old - $s->value) < 0.005) {
+                    $rule->disc_toko_value = 0;
+                }
+            }
+        }
+    }
+
     private function endingSchedules()
     {
         // "Berlaku sampai" inklusif: diset 0 mulai hari berikutnya.

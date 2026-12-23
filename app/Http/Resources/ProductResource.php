@@ -64,7 +64,7 @@ class ProductResource extends JsonResource
             'is_serialized' => $this->is_serialized,
             'total_stock' => $isOutletContext ? $systemStock : $warehouseStock(),
             'outlet_stock' => $isOutletContext ? $systemStock : null,
-            'price_rule' => $priceRule ? [
+            'price_rule' => ($priceRule = $priceRule ? app(\App\Services\PricePromoOverlay::class)->apply($priceRule) : null) ? [
                 'disc_brand_type' => $priceRule->disc_brand_type,
                 'disc_brand_value' => $priceRule->disc_brand_value,
                 'pajak_type' => $priceRule->pajak_type,
