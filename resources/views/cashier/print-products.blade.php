@@ -227,7 +227,7 @@
                             </div>
                             <div class="foot">
                                 <div class="bc">{!! $barcodeSvg !!}</div>
-                                <div class="digits">{{ $product->code }}<small>{{ $printedAt?->format('d/m/Y') }}</small></div>
+                                <div class="digits">{{ $product->code }}<small>{{ ($promoPeriod ?? null) ?: $printedAt?->format('d/m/Y') }}</small></div>
                             </div>
                         </div>
                     @else
