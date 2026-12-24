@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class OutletPricePromo extends Model
 {
     use SoftDeletes;
+    use Concerns\HasDiscountPeriod;
 
     /** Diskon yang bisa diberi jangka waktu: awalan kolom => judul. */
     public const DISCOUNTS = [
@@ -22,7 +23,7 @@ class OutletPricePromo extends Model
         'outlet_id', 'product_id', 'disc_brand_type', 'disc_brand_value',
         'disc_tambahan_type', 'disc_tambahan_value', 'disc_tambahan_2_type', 'disc_tambahan_2_value',
         'disc_tambahan_3_type', 'disc_tambahan_3_value', 'disc_tambahan_4_type', 'disc_tambahan_4_value',
-        'starts_on', 'ends_on', 'created_by',
+        'starts_on', 'ends_on', 'start_time', 'end_time', 'created_by',
     ];
 
     protected $casts = [
@@ -34,9 +35,4 @@ class OutletPricePromo extends Model
         'starts_on' => 'date',
         'ends_on' => 'date',
     ];
-
-    public function periodLabel(): string
-    {
-        return $this->starts_on->format('d/m/y') . ' - ' . $this->ends_on->format('d/m/y');
-    }
 }

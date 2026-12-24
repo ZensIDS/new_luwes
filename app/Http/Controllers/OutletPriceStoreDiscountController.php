@@ -12,6 +12,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
 
 /**
@@ -81,7 +82,7 @@ class OutletPriceStoreDiscountController extends Controller
         [$outletId, $data] = $this->validated($request);
 
         // Ada tanggal mulai/sampai: simpan sebagai jadwal (hanya superadmin). Tanpa tanggal: langsung diterapkan.
-        if ($request->filled('starts_on') || $request->filled('ends_on')) {
+        if ($request->anyFilled(['starts_on', 'ends_on', 'start_time', 'end_time'])) {
             $this->ensureSuperadmin();
 
             return $this->schedule($request, $scheduler, $outletId, $data);
@@ -168,6 +169,20 @@ class OutletPriceStoreDiscountController extends Controller
     {
         $label = trim((string) $request->input('scope_label', ''));
 
+        // Cek urutan waktu sebelum apa pun ditulis.
+        $period = new OutletPriceDiscountSchedule([
+            'starts_on' => ($data['starts_on'] ?? null) ?: today()->toDateString(),
+            'ends_on' => $data['ends_on'] ?? null,
+            'start_time' => $data['start_time'] ?? null,
+            'end_time' => $data['end_time'] ?? null,
+        ]);
+        if (! empty($data['end_time']) && empty($data['ends_on'])) {
+            throw ValidationException::withMessages(['end_time' => 'Isi tanggal sampai bila memakai jam sampai.']);
+        }
+        if ($period->endsAt() && ($period->endsAt()->lte($period->startsAt()) || $period->endsAt()->lte(now()))) {
+            throw ValidationException::withMessages(['end_time' => 'Waktu sampai harus setelah waktu mulai dan setelah waktu sekarang.']);
+        }
+
         $changes = [];
         $schedule = $scheduler->create(
             $outletId,
@@ -180,7 +195,9 @@ class OutletPriceStoreDiscountController extends Controller
             $data['starts_on'] ?? null,
             $data['ends_on'] ?? null,
             $request->user()?->id,
-            $changes
+            $changes,
+            $data['start_time'] ?? null,
+            $data['end_time'] ?? null
         );
 
         return response()->json([
@@ -201,6 +218,8 @@ class OutletPriceStoreDiscountController extends Controller
             'value' => $s->value,
             'starts_on' => $s->starts_on?->format('Y-m-d'),
             'ends_on' => $s->ends_on?->format('Y-m-d'),
+            'start_time' => $s->start_time ? substr($s->start_time, 0, 5) : null,
+            'end_time' => $s->end_time ? substr($s->end_time, 0, 5) : null,
             'status' => $s->status,
             'rule_count' => $s->rule_count,
             'restored_count' => $s->restored_count,
@@ -223,7 +242,11 @@ class OutletPriceStoreDiscountController extends Controller
                 'nullable', 'date_format:Y-m-d', 'after_or_equal:today',
                 $request->filled('starts_on') ? 'after_or_equal:starts_on' : null,
             ]),
+            'start_time' => ['nullable', 'date_format:H:i'],
+            'end_time' => ['nullable', 'date_format:H:i'],
         ], [
+            'start_time.date_format' => 'Format jam mulai tidak valid.',
+            'end_time.date_format' => 'Format jam sampai tidak valid.',
             'starts_on.after_or_equal' => 'Tanggal mulai tidak boleh sebelum hari ini.',
             'ends_on.after_or_equal' => 'Tanggal sampai tidak boleh sebelum tanggal mulai atau hari ini.',
             'starts_on.date_format' => 'Format tanggal mulai tidak valid.',

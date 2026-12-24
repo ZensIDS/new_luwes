@@ -58,11 +58,15 @@
                         <div class="col-sm-4 form-group">
                             <label for="sd-starts">Berlaku mulai</label>
                             <input type="date" id="sd-starts" class="form-control" min="{{ now()->toDateString() }}">
+                            <label for="sd-start-time" class="small text-muted" style="margin-top:4px">Jam mulai (opsional)</label>
+                            <input type="time" id="sd-start-time" class="form-control">
                             <span class="help-block" style="margin-bottom:0">Kosong = langsung berlaku.</span>
                         </div>
                         <div class="col-sm-4 form-group">
                             <label for="sd-ends">Berlaku sampai</label>
                             <input type="date" id="sd-ends" class="form-control" min="{{ now()->toDateString() }}">
+                            <label for="sd-end-time" class="small text-muted" style="margin-top:4px">Jam sampai (opsional)</label>
+                            <input type="time" id="sd-end-time" class="form-control">
                             <span class="help-block" style="margin-bottom:0">Kosong = tanpa batas waktu.</span>
                         </div>
                         <div class="col-sm-4 form-group">

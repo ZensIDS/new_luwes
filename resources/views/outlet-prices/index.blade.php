@@ -412,6 +412,7 @@
     @if ($selectedOutletId)
         @include('outlet-prices.partials.store-discount-bulk-modal')
         @include('outlet-prices.partials.price-promos')
+        @include('outlet-prices.partials.period-picker')
     @endif
 @endsection
 

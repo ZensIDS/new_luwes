@@ -31,7 +31,9 @@ class OutletPriceStoreDiscountScheduler
         ?string $startsOn,
         ?string $endsOn,
         ?int $userId,
-        ?array &$changes = null
+        ?array &$changes = null,
+        ?string $startTime = null,
+        ?string $endTime = null
     ): Schedule {
         $schedule = Schedule::create([
             'outlet_id' => $outletId,
@@ -43,12 +45,14 @@ class OutletPriceStoreDiscountScheduler
             'overwrite' => $overwrite,
             'starts_on' => $startsOn ?: today()->toDateString(),
             'ends_on' => $endsOn ?: null,
+            'start_time' => $startTime ?: null,
+            'end_time' => $endTime ?: null,
             'status' => 'scheduled',
             'created_by' => $userId,
         ]);
 
-        // Mulai hari ini: langsung diterapkan, tidak menunggu penjadwal.
-        if ($schedule->starts_on->lte(today())) {
+        // Waktu mulai sudah tiba: langsung diterapkan, tidak menunggu penjadwal.
+        if ($schedule->startsAt()->lte(now())) {
             return $this->activate($schedule, $changes);
         }
 
@@ -199,11 +203,15 @@ class OutletPriceStoreDiscountScheduler
 
     private function startingSchedules()
     {
-        return Schedule::query()->where('status', 'scheduled')->whereDate('starts_on', '<=', Carbon::today())->orderBy('starts_on');
+        return Schedule::query()->where('status', 'scheduled')
+            ->where(fn ($q) => $q->whereDate('starts_on', '<', Carbon::today())
+                ->orWhere(fn ($today) => $today->whereDate('starts_on', Carbon::today())
+                    ->where(fn ($t) => $t->whereNull('start_time')->orWhere('start_time', '<=', now()->format('H:i:s')))))
+            ->orderBy('starts_on')->orderBy('start_time');
     }
 
     /**
-     * Perkirakan Diskon Toko tiap produk pada tanggal mendatang, mengikuti urutan penjadwal
+     * Perkirakan Diskon Toko tiap produk pada waktu tertentu (Y-m-d H:i:s), mengikuti urutan penjadwal
      * (yang selesai diproses dulu, lalu yang mulai). Aturan hanya diubah di memori, TIDAK disimpan.
      *
      * @param  \Illuminate\Support\Collection<int,\App\Models\OutletPrice>  $rules  dikunci dengan product_id
@@ -212,11 +220,11 @@ class OutletPriceStoreDiscountScheduler
     {
         $events = [];
         foreach (Schedule::where('outlet_id', $outletId)->whereIn('status', ['scheduled', 'active'])->get() as $s) {
-            $starts = $s->starts_on->toDateString();
+            $starts = $s->startsAt()->toDateTimeString();
             if ($s->status === 'scheduled' && $starts <= $date) {
                 $events[] = [$starts, 1, $s->id, $s];
             }
-            $resetOn = $s->ends_on?->copy()->addDay()->toDateString();
+            $resetOn = $s->endsAt()?->toDateTimeString();
             if ($resetOn && $resetOn <= $date) {
                 $events[] = [$resetOn, 0, $s->id, $s];
             }
@@ -244,8 +252,11 @@ class OutletPriceStoreDiscountScheduler
 
     private function endingSchedules()
     {
-        // "Berlaku sampai" inklusif: diset 0 mulai hari berikutnya.
-        return Schedule::query()->where('status', 'active')->whereNotNull('ends_on')->whereDate('ends_on', '<', Carbon::today());
+        // Tanpa jam, "Berlaku sampai" inklusif (diset 0 mulai hari berikutnya). Dengan jam, tepat pada jam itu.
+        return Schedule::query()->where('status', 'active')->whereNotNull('ends_on')
+            ->where(fn ($q) => $q->whereDate('ends_on', '<', Carbon::today())
+                ->orWhere(fn ($today) => $today->whereDate('ends_on', Carbon::today())
+                    ->whereNotNull('end_time')->where('end_time', '<=', now()->format('H:i:s'))));
     }
 
     private function log(string $message, Schedule $schedule): void
