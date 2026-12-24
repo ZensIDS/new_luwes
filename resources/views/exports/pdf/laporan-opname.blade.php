@@ -14,6 +14,7 @@
         $opname = app(\App\Services\OpnameHpp::class);
         $storeHpp = $opname->fromStore($adjustments->pluck('product_id'));
         $totalNilai = 0;
+        $totalPersediaan = 0;
     @endphp
     <table>
         <thead>
@@ -29,6 +30,7 @@
                 <th style="width:5%">Selisih</th>
                 <th style="width:6%">Qty Adjust</th>
                 <th style="width:7%">HPP</th>
+                <th style="width:8%">Persediaan</th>
                 <th style="width:8%">Nilai Selisih</th>
                 <th style="width:10%">Alasan</th>
                 <th style="width:7%">Status</th>
@@ -66,8 +68,11 @@
                         $hppItem = $opname->resolve($storeHpp, (int) $adj->product_id, $adj->stock?->harga_beli, $adj->product?->harga_beli);
                         $nilai = (float) $adj->quantity * $hppItem;
                         $totalNilai += $nilai;
+                        $persediaan = (float) $adj->physical_qty * $hppItem;
+                        $totalPersediaan += $persediaan;
                     @endphp
                     <td class="tc">{{ $hppItem ? number_format($hppItem, 0, ',', '.') : '-' }}</td>
+                    <td class="tc">{{ number_format($persediaan, 0, ',', '.') }}</td>
                     <td class="tc">{{ number_format($nilai, 0, ',', '.') }}</td>
                     <td>{{ $adj->reason ?? '-' }}</td>
                     <td class="tc">{{ ucfirst($adj->status ?? '-') }}</td>
@@ -75,12 +80,13 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="15" class="tc">Tidak ada data</td>
+                    <td colspan="16" class="tc">Tidak ada data</td>
                 </tr>
             @endforelse
             @if ($adjustments->isNotEmpty())
                 <tr>
-                    <td colspan="11"><strong>Total Nilai Selisih (Rp)</strong></td>
+                    <td colspan="11"><strong>Total (Rp)</strong></td>
+                    <td class="tc"><strong>{{ number_format($totalPersediaan, 0, ',', '.') }}</strong></td>
                     <td class="tc"><strong>{{ number_format($totalNilai, 0, ',', '.') }}</strong></td>
                     <td colspan="3"></td>
                 </tr>

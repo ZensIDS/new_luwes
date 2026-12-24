@@ -52,6 +52,7 @@
                                         <th>SKU</th>
                                         <th>Satuan</th>
                                         <th>HPP</th>
+                                        <th>Persediaan</th>
                                         <th>Stock Fisik</th>
                                         <th>Stock di Kartu</th>
                                         <th>Selisih</th>
@@ -60,9 +61,16 @@
                                 </thead>
                                 <tbody id="tableBody">
                                     <tr>
-                                        <td colspan="10" class="text-center">Silakan pilih Supplier terlebih dahulu.</td>
+                                        <td colspan="11" class="text-center">Silakan pilih Supplier terlebih dahulu.</td>
                                     </tr>
                                 </tbody>
+                                <tfoot>
+                                    <tr>
+                                        <th colspan="6" class="text-right">Total Persediaan</th>
+                                        <th class="text-right" style="white-space:nowrap" id="totalPersediaan">-</th>
+                                        <th colspan="4"></th>
+                                    </tr>
+                                </tfoot>
                             </table>
                         </div>
 
@@ -121,7 +129,8 @@
             }
 
             function renderEmptyState(message) {
-                $('#tableBody').html(`<tr><td colspan="10" class="text-center">${message}</td></tr>`);
+                $('#totalPersediaan').text('-');
+                $('#tableBody').html(`<tr><td colspan="11" class="text-center">${message}</td></tr>`);
                 $('#tambahBaris').prop('disabled', true);
                 $('#btnSaveOpname').prop('disabled', true);
                 allStockData = [];
@@ -158,7 +167,7 @@
                 tbody.empty();
 
                 if (allStockData.length === 0) {
-                    tbody.html('<tr><td colspan="10" class="text-center">Tidak ada data stock untuk supplier ini.</td></tr>');
+                    tbody.html('<tr><td colspan="11" class="text-center">Tidak ada data stock untuk supplier ini.</td></tr>');
                     return;
                 }
 
@@ -171,6 +180,7 @@
                     <td><input type="text" class="form-control sku" value="${item.sku}" disabled /></td>
                     <td><input type="text" class="form-control satuan" value="${item.satuan}" disabled /></td>
                     <td class="text-right" style="white-space:nowrap">${formatHpp(item.harga_beli)}</td>
+                    <td class="text-right persediaan-cell" style="white-space:nowrap" data-nilai="${(Number(item.harga_beli) || 0) * (Number(item.qty) || 0)}">${formatHpp(item.harga_beli ? item.harga_beli * item.qty : null)}</td>
                     <td><input type="number" step="0.01" class="form-control stock_fisik" value="${item.qty}" /></td>
                     <td><input type="number" class="form-control stock_dikartu" value="${item.qty}" disabled /></td>
                     <td><input type="number" step="0.01" class="form-control selisih" value="0" disabled /></td>
@@ -181,6 +191,16 @@
                 });
 
                 attachEventListeners();
+                updateTotalPersediaan();
+            }
+
+            // Persediaan = HPP x Stok di Kartu, sama seperti laporan stok toko.
+            function updateTotalPersediaan() {
+                let total = 0;
+                $('#tableBody .persediaan-cell').each(function() {
+                    total += Number($(this).attr('data-nilai')) || 0;
+                });
+                $('#totalPersediaan').text(formatHpp(total));
             }
 
             function attachEventListeners() {
@@ -267,6 +287,7 @@
                 <td><input type="text" class="form-control sku" disabled /></td>
                 <td><input type="text" class="form-control satuan" disabled /></td>
                 <td class="text-right hpp-cell" style="white-space:nowrap">-</td>
+                <td class="text-right persediaan-cell" style="white-space:nowrap" data-nilai="0">-</td>
                 <td><input type="number" step="0.01" class="form-control stock_fisik" value="0" /></td>
                 <td><input type="number" class="form-control stock_dikartu" disabled /></td>
                 <td><input type="number" step="0.01" class="form-control selisih" disabled /></td>
@@ -285,6 +306,9 @@
                     row.find('.sku').val(selected.data('sku') || '');
                     row.find('.satuan').val(selected.data('satuan') || '');
                     row.find('.hpp-cell').text(formatHpp(selected.data('hpp')));
+                    const nilai = (Number(selected.data('hpp')) || 0) * (Number(selected.data('qty')) || 0);
+                    row.find('.persediaan-cell').attr('data-nilai', nilai).text(formatHpp(nilai || null));
+                    updateTotalPersediaan();
                     row.find('.stock_dikartu').val(stockQty);
                     row.find('.stock_fisik').val(stockQty);
                     row.find('.selisih').val(0);

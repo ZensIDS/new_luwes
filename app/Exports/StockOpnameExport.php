@@ -30,7 +30,8 @@ class StockOpnameExport extends BaseLaporanTokoExport
     private const COL_SELISIH = 9;
     private const COL_ADJUST = 10;
     private const COL_HPP = 11;
-    private const COL_NILAI = 12;
+    private const COL_PERSEDIAAN = 12;
+    private const COL_NILAI = 13;
 
     public function __construct(private readonly Request $request) {}
 
@@ -61,6 +62,7 @@ class StockOpnameExport extends BaseLaporanTokoExport
             ['h' => 'Selisih', 'fmt' => Theme::FMT_NUMBER],
             ['h' => 'Qty Adjust', 'fmt' => Theme::FMT_NUMBER],
             ['h' => 'HPP (Rp)', 'fmt' => Theme::FMT_NUMBER],
+            ['h' => 'Persediaan (Rp)', 'fmt' => Theme::FMT_NUMBER],
             ['h' => 'Nilai Selisih (Rp)', 'fmt' => Theme::FMT_NUMBER],
             ['h' => 'Konversi Stok Sistem'],
             ['h' => 'Lokasi'],
@@ -117,7 +119,7 @@ class StockOpnameExport extends BaseLaporanTokoExport
                 self::COL_SELISIH => $tone,
                 self::COL_ADJUST => $adjustTone,
                 self::COL_NILAI => $adjustTone,
-                16 => Status::cell($a->status ?? 'Selesai'),
+                17 => Status::cell($a->status ?? 'Selesai'),
             ]);
 
             $w->row([
@@ -132,6 +134,7 @@ class StockOpnameExport extends BaseLaporanTokoExport
                 $selisihFormula,
                 $adjust,
                 $hpp->resolve($storeHpp, (int) $a->product_id, $a->stock?->harga_beli, $a->product?->harga_beli),
+                SheetWriter::f($w->ref(self::COL_FISIK).'*'.$w->ref(self::COL_HPP)), // Persediaan sesudah opname
                 SheetWriter::f($w->ref(self::COL_ADJUST).'*'.$w->ref(self::COL_HPP)),
                 Konversi::of($a->product, $sistem),
                 $a->product?->lokasi,
@@ -162,6 +165,10 @@ class StockOpnameExport extends BaseLaporanTokoExport
                 self::COL_ADJUST => SheetWriter::f($w->col(self::COL_ADJUST).($last + 1).'-'.$w->col(self::COL_ADJUST).($last + 2)),
                 self::COL_NILAI => SheetWriter::f($w->col(self::COL_NILAI).($last + 1).'-'.$w->col(self::COL_NILAI).($last + 2)),
             ], ['label_col' => 3]);
+            $persediaan = $w->col(self::COL_PERSEDIAAN).$first.':'.$w->col(self::COL_PERSEDIAAN).$last;
+            $w->totalRow('Total Persediaan (Stok Fisik x HPP)', [
+                self::COL_PERSEDIAAN => SheetWriter::f('SUM('.$persediaan.')'),
+            ], ['grand' => true, 'label_col' => 3]);
         }
     }
 }
