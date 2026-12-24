@@ -2,7 +2,7 @@
      tanggal dan jam yang lama (disembunyikan), jadi penyimpanan dan perhitungan tidak berubah. --}}
 <style>
     .daterangepicker { z-index: 1065 !important; }
-    /* Posisi diatur sendiri, jadi panah bawaan disembunyikan. */
+    /* Posisi diatur sendiri (selalu di atas), jadi panah bawaan disembunyikan. */
     .daterangepicker.period-popup:before, .daterangepicker.period-popup:after { display: none; }
     .daterangepicker.period-popup { max-height: calc(100vh - 16px); overflow-y: auto; }
 </style>
@@ -62,20 +62,23 @@
                     $date.trigger('change');
                     $time.trigger('change');
                 });
-                $text.data('daterangepicker').show();
+                var instance = $text.data('daterangepicker');
+                // Pustaka memindahkan popup sendiri saat tanggal diklik; ganti dengan posisi tetap kita.
+                instance.move = place;
+                instance.show();
+                instance.container.off('.periodpos').on('click.periodpos change.periodpos mouseup.periodpos', function () {
+                    setTimeout(place, 0);
+                });
                 setTimeout(place, 0);
             }
-            // Buka ke bawah bila muat, ke atas bila tidak; selalu di dalam layar.
+            // Selalu di atas kotak; bila ruang atas kurang, menempel di tepi atas layar.
             function place() {
                 var picker = $text.data('daterangepicker');
                 if (!picker) return;
                 var $box = picker.container.addClass('period-popup');
                 var box = $text[0].getBoundingClientRect();
-                var height = $box.outerHeight(), width = $box.outerWidth();
-                var top = box.bottom + 4;
-                if (top + height > window.innerHeight - 8) top = box.top - height - 4;
-                top = Math.max(8, Math.min(top, window.innerHeight - height - 8));
-                var left = Math.max(8, Math.min(box.left, window.innerWidth - width - 8));
+                var top = Math.max(8, box.top - $box.outerHeight() - 4);
+                var left = Math.max(8, Math.min(box.left, window.innerWidth - $box.outerWidth() - 8));
                 $box.css({position: 'fixed', top: top + 'px', left: left + 'px', right: 'auto', bottom: 'auto'});
             }
 
