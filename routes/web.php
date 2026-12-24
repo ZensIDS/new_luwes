@@ -156,6 +156,7 @@ Route::middleware(['role:admin-gudang|staff-outlet|kasir|owner|superadmin'])->gr
     Route::get('/outlet-prices-bulk/store-discount/schedules', [App\Http\Controllers\OutletPriceStoreDiscountController::class, 'schedules'])->name('outlet-prices.store-discount.schedules');
     Route::post('/outlet-prices-bulk/store-discount/schedules/run-due', [App\Http\Controllers\OutletPriceStoreDiscountController::class, 'runDue'])->name('outlet-prices.store-discount.run-due');
     Route::post('/outlet-prices-bulk/store-discount/schedules/{schedule}/cancel', [App\Http\Controllers\OutletPriceStoreDiscountController::class, 'cancel'])->name('outlet-prices.store-discount.cancel');
+    Route::post('/outlet-prices-promos/preview', [App\Http\Controllers\OutletPricePromoController::class, 'preview'])->name('outlet-prices.promos.preview');
     Route::post('/outlet-prices-promos', [App\Http\Controllers\OutletPricePromoController::class, 'store'])->name('outlet-prices.promos.store');
     Route::delete('/outlet-prices-promos/{promo}', [App\Http\Controllers\OutletPricePromoController::class, 'destroy'])->name('outlet-prices.promos.destroy');
     Route::resource('/outlet-prices', App\Http\Controllers\OutletPriceController::class)->except(['show']);

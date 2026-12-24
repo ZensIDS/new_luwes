@@ -49,18 +49,20 @@ class CashierPrintController extends Controller
         if ($fromPromo) {
             $promos = \App\Models\OutletPricePromo::where('outlet_id', $outletId)
                 ->whereDate('ends_on', '>=', today()->toDateString())
-                ->when($request->filled('promo_id'),
-                    fn ($q) => $q->where('id', $request->integer('promo_id')),
-                    fn ($q) => $q->whereDate('starts_on', $request->input('promo_date')))
-                ->get();
+                ->when($request->filled('promo_id'), fn ($q) => $q->where('id', $request->integer('promo_id')))
+                ->get()
+                ->filter(fn ($p) => $p->endsAt()->gt(now()))
+                // promo_date = waktu mulai yang dipilih (Y-m-d H:i).
+                ->filter(fn ($p) => $request->filled('promo_id') || $p->startsAt()->format('Y-m-d H:i') === $request->input('promo_date'))
+                ->values();
             abort_if($promos->isEmpty(), 422, 'Diskon berjangka tidak ditemukan atau sudah selesai.');
-            $priceDate = $promos->first()->starts_on->max(today())->toDateString();
+            $priceDate = $promos->first()->startsAt()->max(now())->toDateTimeString();
             $selectedIds = $promos->pluck('product_id')->unique()->values();
             $selectAll = false;
         }
         // Jadwal yang belum mulai: harga dihitung per tanggal mulainya.
         if ($fromSchedule && $schedule->status === 'scheduled') {
-            $priceDate = $schedule->starts_on->max(today())->toDateString();
+            $priceDate = $schedule->startsAt()->max(now())->toDateTimeString();
         }
         $overlay->useDate($priceDate);
         $printing = $request->boolean('print')
@@ -125,7 +127,7 @@ class CashierPrintController extends Controller
             $scheduleHpp = app(\App\Services\LatestHpp::class)->forProducts($outletId, $products->pluck('id'));
         }
         // Harga tanggal mendatang (label jadwal maupun berjangka): sertakan Diskon Toko yang sudah dijadwalkan.
-        if ($outletId && $priceDate && $priceDate > today()->toDateString()) {
+        if ($outletId && $priceDate) {
             app(\App\Services\OutletPriceStoreDiscountScheduler::class)->simulate(
                 (int) $outletId,
                 $priceDate,
@@ -159,9 +161,7 @@ class CashierPrintController extends Controller
 
         $schedulePeriod = null;
         if ($fromSchedule) {
-            $schedulePeriod = $schedule->ends_on
-                ? $schedule->starts_on->format('d/m/y') . ' - ' . $schedule->ends_on->format('d/m/y')
-                : 'Mulai ' . $schedule->starts_on->format('d/m/y');
+            $schedulePeriod = $schedule->periodLabel();
         }
 
         $products->each(function (Product $product) use ($calculator, $request, $scheduleHpp, $overlay, $outletId, $schedulePeriod) {

@@ -70,7 +70,9 @@
                 overwrite: $('#sd-overwrite').val(),
                 scope_label: scopeLabel(),
                 starts_on: isSuper ? $('#sd-starts').val() : '',
-                ends_on: isSuper ? $('#sd-ends').val() : ''
+                ends_on: isSuper ? $('#sd-ends').val() : '',
+                start_time: isSuper ? $('#sd-start-time').val() : '',
+                end_time: isSuper ? $('#sd-end-time').val() : ''
             };
         }
 
@@ -200,7 +202,7 @@
         }
 
         function hasDates() {
-            return isSuper && ($('#sd-starts').val() || $('#sd-ends').val());
+            return isSuper && ($('#sd-starts').val() || $('#sd-ends').val() || $('#sd-start-time').val() || $('#sd-end-time').val());
         }
 
         function updateApplyLabel() {
@@ -227,7 +229,8 @@
         }
 
         function periodLabel(s) {
-            return formatDate(s.starts_on) + (s.ends_on ? ' – ' + formatDate(s.ends_on) : ' – tanpa batas');
+            return formatDate(s.starts_on) + (s.start_time ? ' ' + s.start_time : '') +
+                (s.ends_on ? ' – ' + formatDate(s.ends_on) + (s.end_time ? ' ' + s.end_time : '') : ' – tanpa batas');
         }
 
         function renderSchedules(data) {
@@ -381,8 +384,8 @@
             var text = (data.type === 'percentage' ? data.value + '%' : money(data.value));
             var confirmText = hasDates()
                 ? 'Jadwalkan Diskon Toko ' + text + ' ke ' + scopeLabel() + '?\n\n' +
-                  'Periode: ' + (formatDate($('#sd-starts').val()) || 'hari ini') + ' – ' + (formatDate($('#sd-ends').val()) || 'tanpa batas') + '.\n' +
-                  'Setelah tanggal sampai, Diskon Toko menjadi 0.'
+                  'Periode: ' + (formatDate($('#sd-starts').val()) || 'hari ini') + ' ' + $('#sd-start-time').val() + ' – ' + (formatDate($('#sd-ends').val()) || 'tanpa batas') + ' ' + $('#sd-end-time').val() + '.\n' +
+                  'Setelah waktu sampai, Diskon Toko menjadi 0.'
                 : 'Terapkan Diskon Toko ' + text + ' ke ' + scopeLabel() + '?\n\n' +
                   'Harga jual POS produk yang terkena akan berubah. Tidak bisa dibatalkan otomatis; ' +
                   'unduh daftar perubahan setelah proses selesai.';
@@ -401,7 +404,7 @@
                         esc(sch.scope_label) + ' — ' + esc(discountLabel(sch.type, sch.value)) + ', periode ' + esc(periodLabel(sch)) + '.' +
                         (running ? '<br>' + sch.rule_count + ' aturan harga diubah.' :
                             '<br>Diskon mulai berlaku pada tanggal mulai. Sampai saat itu harga tidak berubah.') +
-                        (sch.ends_on ? '<br>Setelah ' + esc(formatDate(sch.ends_on)) + ' Diskon Toko menjadi 0.' : '') + '</div>');
+                        (sch.ends_on ? '<br>Setelah ' + esc(formatDate(sch.ends_on) + (sch.end_time ? ' ' + sch.end_time : '')) + ' Diskon Toko menjadi 0.' : '') + '</div>');
                     loadSchedules();
                     return;
                 }
@@ -416,8 +419,8 @@
         });
 
         // Input berubah = pratinjau lama tidak berlaku lagi.
-        $('#sd-scope, #sd-scope-value, #sd-type, #sd-value, #sd-overwrite, #sd-starts, #sd-ends').on('change input', clearResult);
-        $('#sd-starts, #sd-ends').on('change', updateApplyLabel);
+        $('#sd-scope, #sd-scope-value, #sd-type, #sd-value, #sd-overwrite, #sd-starts, #sd-ends, #sd-start-time, #sd-end-time').on('change input', clearResult);
+        $('#sd-starts, #sd-ends, #sd-start-time, #sd-end-time').on('change input', updateApplyLabel);
 
         $modal.on('click', '.sd-sched-page', function (event) {
             event.preventDefault();

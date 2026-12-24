@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
  */
 class PricePromoOverlay
 {
-    /** Tanggal harga (Y-m-d). Null = hari ini. Diisi saat mencetak label untuk promo yang belum mulai. */
+    /** Waktu harga (Y-m-d H:i:s). Null = sekarang. Diisi saat mencetak label untuk promo yang belum mulai. */
     private ?string $asOf = null;
 
     private array $cache = [];
@@ -32,15 +32,17 @@ class PricePromoOverlay
             return null;
         }
 
-        $date = $this->asOf ?: today()->toDateString();
+        $moment = $this->asOf ? \Illuminate\Support\Carbon::parse($this->asOf) : now();
+        $date = $moment->toDateString();
         $this->cache["{$outletId}|{$date}"] ??= OutletPricePromo::where('outlet_id', $outletId)
             ->whereDate('starts_on', '<=', $date)
             ->whereDate('ends_on', '>=', $date)
             ->orderBy('id')
             ->get()
-            ->keyBy('product_id');
+            ->groupBy('product_id');
 
-        return $this->cache["{$outletId}|{$date}"]->get($productId);
+        // Satu produk bisa punya beberapa periode jam pada hari yang sama.
+        return $this->cache["{$outletId}|{$date}"]->get($productId)?->first(fn ($p) => $p->isRunningAt($moment));
     }
 
     public function apply(OutletPrice $rule): OutletPrice
