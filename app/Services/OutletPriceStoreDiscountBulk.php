@@ -16,12 +16,13 @@ use Illuminate\Support\Facades\DB;
  *
  * Cakupan:
  *  - all    : semua aturan harga di outlet
+ *  - folder2: awalan 2 kata nama produk (mis. "THE FACE" dan "THE ORIGINOTE" terpisah)
  *  - folder : awalan nama produk (kata pertama nama, sama dengan folder di Master Harga Jual)
  *  - brand  : kolom brand di data produk (tidak peka huruf besar/kecil dan spasi)
  */
 class OutletPriceStoreDiscountBulk
 {
-    public const SCOPES = ['all', 'folder', 'brand'];
+    public const SCOPES = ['all', 'folder2', 'folder', 'brand'];
 
     private const MISSING_LIST_LIMIT = 200;
 
@@ -55,7 +56,32 @@ class OutletPriceStoreDiscountBulk
             ->values()
             ->all();
 
-        return ['folders' => $folders, 'brands' => $brands];
+        return ['folders2' => $this->twoWordOptions($outletId), 'folders' => $folders, 'brands' => $brands];
+    }
+
+    /** Pilihan awalan 2 kata. Nama yang hanya satu kata tetap muncul sebagai satu kata. */
+    private function twoWordOptions(int $outletId): array
+    {
+        return OutletPrice::query()
+            ->join('products', 'products.id', '=', 'outlet_prices.product_id')
+            ->where('outlet_prices.outlet_id', $outletId)
+            ->whereNull('products.deleted_at')
+            // Sama seperti folder 1 kata: nama yang diawali angka/simbol tidak ditawarkan.
+            ->whereRaw("LEFT(TRIM(products.name), 1) REGEXP '^[A-Za-z]'")
+            ->selectRaw($this->twoWordKeySql() . ' as prefix_key, COUNT(*) as total')
+            ->groupBy('prefix_key')
+            ->orderBy('prefix_key')
+            ->toBase()
+            ->get()
+            ->map(fn ($row) => ['value' => $row->prefix_key, 'label' => $row->prefix_key, 'total' => (int) $row->total])
+            ->values()
+            ->all();
+    }
+
+    /** Dua kata pertama nama produk; spasi ganda dirapatkan dulu supaya tidak dihitung sebagai kata. */
+    private function twoWordKeySql(): string
+    {
+        return "UPPER(SUBSTRING_INDEX(REPLACE(REPLACE(TRIM(products.name), '  ', ' '), '  ', ' '), ' ', 2))";
     }
 
     /** Aturan harga outlet yang cocok dengan cakupan (aturan yang sudah dihapus / produk terhapus tidak ikut). */
@@ -234,7 +260,9 @@ class OutletPriceStoreDiscountBulk
     /** Batasi query yang memakai tabel `products` ke cakupan folder / brand. */
     private function constrainProducts($query, string $scope, ?string $value): void
     {
-        if ($scope === 'folder') {
+        if ($scope === 'folder2') {
+            $query->whereRaw($this->twoWordKeySql() . ' = ?', [PriceFolderIndex::normalize((string) $value)]);
+        } elseif ($scope === 'folder') {
             $query->whereRaw('(' . PriceFolderIndex::keySql() . ') = ?', [PriceFolderIndex::normalize((string) $value)]);
         } elseif ($scope === 'brand') {
             $query->whereRaw('LOWER(TRIM(products.brand)) = ?', [mb_strtolower(trim((string) $value), 'UTF-8')]);

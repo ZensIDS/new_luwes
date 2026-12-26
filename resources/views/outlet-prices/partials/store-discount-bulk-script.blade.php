@@ -22,6 +22,7 @@
         var previewRows = [];
         var schedulePage = 1;
         var previewPage = 1;
+        var formSession = 0; // naik setiap form direset, supaya balasan server dari form lama diabaikan
 
         function esc(text) {
             return $('<div>').text(text == null ? '' : String(text)).html();
@@ -82,11 +83,13 @@
             $('#sd-scope-value-group').toggle(scope !== 'all');
             if (scope === 'all' || !options) return;
 
-            var list = scope === 'folder' ? options.folders : options.brands;
-            $('label[for="sd-scope-value"]').text(scope === 'folder' ? 'Awalan nama produk' : 'Brand');
-            $('#sd-scope-hint').text(scope === 'folder'
-                ? 'Daftar sama dengan folder di Master Harga Jual (kata pertama nama produk). Angka = jumlah aturan harga.'
-                : 'Dari kolom brand di data produk; huruf besar/kecil dan spasi di pinggir diabaikan.');
+            var list = {folder2: options.folders2, folder: options.folders, brand: options.brands}[scope];
+            $('label[for="sd-scope-value"]').text(scope === 'brand' ? 'Brand' : 'Awalan nama produk');
+            $('#sd-scope-hint').text({
+                folder2: 'Dua kata pertama nama produk, mis. THE FACE dan THE ORIGINOTE terpisah. Angka = jumlah aturan harga.',
+                folder: 'Satu kata pertama, sama dengan folder di Master Harga Jual. Cocok untuk brand satu kata.',
+                brand: 'Dari kolom brand di data produk; huruf besar/kecil dan spasi di pinggir diabaikan.'
+            }[scope]);
 
             if (!list.length) {
                 $select.append('<option value="">(tidak ada data)</option>');
@@ -207,6 +210,27 @@
 
         function updateApplyLabel() {
             $('#sd-apply').html('<i class="fa fa-check"></i> ' + (hasDates() ? 'Jadwalkan' : 'Terapkan'));
+        }
+
+        // Kembalikan popup ke lembaran baru: isian, hasil pratinjau, dan tombol.
+        function resetForm() {
+            formSession++;
+            $('#sd-scope').val('folder2');
+            $('#sd-type').val('percentage');
+            $('#sd-prefix').text('%');
+            $('#sd-value').val('');
+            $('#sd-overwrite').val('1');
+            $('#sd-starts, #sd-ends, #sd-start-time, #sd-end-time').val('');
+            fillScopeValues();
+
+            previewRows = [];
+            previewPage = 1;
+            changeRows = [];
+            clearResult();
+            $('#sd-download').hide();
+            $('#sd-preview').prop('disabled', false).html('<i class="fa fa-search"></i> Lihat pratinjau');
+            updateApplyLabel();
+            $modal.find('.sd-bulk-body').scrollTop(0);
         }
 
         function formatDate(iso) {
@@ -341,7 +365,7 @@
         $modal.on('click', '.sd-print-labels', function () {
             var $form = $('<form method="POST" target="_blank" style="display:none"></form>').attr('action', urls.printLabels);
             $.each({_token: csrf, print: 1, outlet_id: outletId, schedule_id: $(this).data('id'),
-                mode: 'warna', paper: $(this).data('paper')}, function (name, value) {
+                mode: 'thermal', paper: $(this).data('paper')}, function (name, value) {
                 $('<input type="hidden">').attr('name', name).val(value).appendTo($form);
             });
             $form.appendTo('body').submit().remove();
@@ -354,14 +378,24 @@
             if (data.scope !== 'all' && !data.scope_value) { showError('Pilih folder atau brand terlebih dahulu.'); return; }
 
             var label = $button.html();
+            var session = formSession;
             $('#sd-preview, #sd-apply').prop('disabled', true);
             $button.text('Memproses…');
 
-            $.post(url, data).done(done).fail(function (xhr) {
+            $.post(url, data).done(function (result) {
+                if (session === formSession) return done(result);
+                // Popup sudah direset saat server masih memproses: jangan tampilkan hasil lama.
+                // Kalau yang diproses "Terapkan", data sudah berubah, jadi halaman tetap harus dimuat ulang.
+                if (url !== urls.apply) return;
+                if ($modal.hasClass('in')) applied = true;
+                else window.location.reload();
+            }).fail(function (xhr) {
+                if (session !== formSession) return;
                 var json = xhr.responseJSON || {};
                 var first = json.errors ? Object.values(json.errors)[0][0] : null;
                 showError(first || json.message || 'Proses gagal. Tidak ada data yang diubah.');
             }).always(function () {
+                if (session !== formSession) return;
                 $button.html(label);
                 $('#sd-preview').prop('disabled', false);
             });
@@ -470,9 +504,7 @@
 
         $modal.on('show.bs.modal', function () {
             applied = false;
-            clearResult();
-            $('#sd-download').hide();
-            updateApplyLabel();
+            resetForm();
             loadSchedules(1);
             loadOptions();
         });
