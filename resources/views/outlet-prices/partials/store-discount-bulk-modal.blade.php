@@ -16,7 +16,8 @@
                     <div class="col-sm-4 form-group">
                         <label for="sd-scope">Cakupan</label>
                         <select id="sd-scope" class="form-control">
-                            <option value="folder">Awalan nama produk (brand)</option>
+                            <option value="folder2">Awalan 2 kata nama produk (brand)</option>
+                            <option value="folder">Awalan 1 kata nama produk</option>
                             <option value="brand">Kolom brand di data produk</option>
                             <option value="all">Semua produk outlet ini</option>
                         </select>
