@@ -21,6 +21,7 @@
         var PREVIEW_PAGE_SIZE = 50; // baris per halaman di popup; Excel pratinjau berisi semua baris
         var previewRows = [];
         var schedulePage = 1;
+        var scheduleRequest = null;
         var previewPage = 1;
         var formSession = 0; // naik setiap form direset, supaya balasan server dari form lama diabaikan
 
@@ -299,7 +300,7 @@
 
         function schedulePager(data) {
             var info = '<span class="text-muted small">Halaman ' + data.page + ' dari ' + data.last_page +
-                ' — ' + data.total.toLocaleString('id-ID') + ' jadwal' + (data.total >= 30 ? ' terbaru' : '') + '</span>';
+                ' — ' + data.total.toLocaleString('id-ID') + ' jadwal</span>';
             if (data.last_page < 2) return info;
 
             var items = '<li class="' + (data.page === 1 ? 'disabled' : '') + '"><a href="#" class="sd-sched-page" data-page="' + (data.page - 1) + '">&lsaquo; Sebelumnya</a></li>';
@@ -316,15 +317,21 @@
         function loadSchedules(page) {
             if (!isSuper) return;
             if (page) schedulePage = page;
-            $.getJSON(urls.schedules + '&page=' + schedulePage).done(function (data) {
+            // Klik halaman beruntun: batalkan permintaan lama supaya hasilnya tidak menimpa yang baru.
+            if (scheduleRequest) scheduleRequest.abort();
+            $('#sd-schedules').css('opacity', .5);
+            scheduleRequest = $.getJSON(urls.schedules + '&page=' + schedulePage).done(function (data) {
                 // Halaman terakhir bisa kosong setelah data berkurang: mundur satu halaman.
                 if (!data.schedules.length && schedulePage > 1) {
                     return loadSchedules(Math.max(1, data.last_page));
                 }
                 schedulePage = data.page;
                 renderSchedules(data);
-            }).fail(function () {
+            }).fail(function (xhr, status) {
+                if (status === 'abort') return;
                 $('#sd-schedules').html('<span class="text-danger small">Daftar jadwal gagal dimuat.</span>');
+            }).always(function (a, status) {
+                if (status !== 'abort') $('#sd-schedules').css('opacity', 1);
             });
         }
 

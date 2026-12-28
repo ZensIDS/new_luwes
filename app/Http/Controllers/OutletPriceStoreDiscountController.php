@@ -119,19 +119,14 @@ class OutletPriceStoreDiscountController extends Controller
         return response()->json($result);
     }
 
-    /** Daftar jadwal outlet (superadmin, 30 terbaru, 10 per halaman) beserta jumlah jadwal yang menunggu diproses. */
+    /** Daftar semua jadwal outlet (superadmin, terbaru dulu) beserta jumlah jadwal yang menunggu diproses. */
     public function schedules(Request $request, OutletPriceStoreDiscountScheduler $scheduler): JsonResponse
     {
         $this->ensureSuperadmin();
         $outletId = OutletAccess::id($request);
 
-        // Hanya 30 jadwal terbaru yang ditampilkan, dibagi 10 per halaman (maksimal 3 halaman).
-        $latestIds = OutletPriceDiscountSchedule::where('outlet_id', $outletId)
-            ->orderByDesc('id')
-            ->limit(30)
-            ->pluck('id');
-
-        $page = OutletPriceDiscountSchedule::whereIn('id', $latestIds)
+        // Semua jadwal bisa dibuka, tetapi database hanya mengambil 10 baris untuk halaman yang diminta.
+        $page = OutletPriceDiscountSchedule::where('outlet_id', $outletId)
             ->orderByDesc('id')
             ->paginate(10);
 
