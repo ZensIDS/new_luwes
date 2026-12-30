@@ -31,7 +31,7 @@ class SupplierRequest extends FormRequest
             'no_telp'                  => 'required|string',
             'deadline_days'            => 'nullable|array',
             'deadline_days.*'          => 'integer|between:1,7',
-            'deadline_interval_weeks'  => 'nullable|integer|in:1,2,3',
+            'deadline_interval_weeks'  => 'nullable|integer|in:1,2,3,4',
             'deadline_reference_date'  => 'nullable|date',
         ];
     }
@@ -58,7 +58,7 @@ class SupplierRequest extends FormRequest
             'deadline_days.*.between' => 'Hari deadline harus antara 1 sampai 7.',
 
             'deadline_interval_weeks.integer' => 'Interval minggu deadline harus berupa angka.',
-            'deadline_interval_weeks.in' => 'Interval minggu deadline harus bernilai 1, 2, atau 3.',
+            'deadline_interval_weeks.in' => 'Interval minggu deadline harus bernilai 1, 2, 3, atau 4.',
 
             'deadline_reference_date.date' => 'Tanggal referensi deadline harus berupa format tanggal yang valid.',
         ];

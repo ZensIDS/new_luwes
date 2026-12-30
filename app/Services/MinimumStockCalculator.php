@@ -469,7 +469,7 @@ class MinimumStockCalculator
      *     average_sold: float, manual_min: int, first_sale: ?Carbon
      * }>  key = product_id; source: "auto" (3 bulan) | "insufficient" (belum cukup data, basis receipts) | "manual" (belum 3 bulan, hanya basis sales)
      */
-    public function forWarehouse(?array $productIds = null, ?Carbon $asOf = null): array
+    public function forWarehouse(?array $productIds = null, ?Carbon $asOf = null, ?int $supplierId = null): array
     {
         $asOf = $asOf ? $asOf->copy() : now();
         [$windowStart, $windowEnd] = $this->window($asOf);
@@ -514,6 +514,9 @@ class MinimumStockCalculator
             ->unique('product_id')
             ->pluck('adjustment_percentage', 'product_id');
 
+        // Jarak kirim supplier (minggu) dari rata-rata PO. 1 bulan dihitung 4 minggu: faktor = minggu / 4.
+        $weeks = $this->deliveryWeeks($windowStart, $windowEnd, $productIds, $supplierId);
+
         $result = [];
         foreach ($manual as $productId => $manualMin) {
             $manualMin = (int) ($manualMin ?? 0);
@@ -523,6 +526,13 @@ class MinimumStockCalculator
             $useManual = self::activeBasis() === self::BASIS_SALES;
             $base = $isAuto ? (int) ($autoMin[$productId] ?? 0) : ($useManual ? $manualMin : 0);
             $pct = (float) ($adjustments[$productId] ?? 0);
+
+            // Min stok = rata-rata 3 bulan x faktor kirim supplier (hanya rumus rata-rata).
+            // Faktor 1 (1 bulan sekali / belum ada PO) = hasil sama seperti sebelumnya.
+            $factor = ($weeks[$productId] ?? 4) / 4;
+            if ($isAuto && $factor < 1 && self::activeFormula() === self::FORMULA_AVERAGE) {
+                $base = (int) ceil(round(($sold[$productId] ?? 0) / self::MONTHS * $factor, 6));
+            }
 
             $result[(int) $productId] = [
                 'source' => $isAuto ? 'auto' : ($useManual ? 'manual' : 'insufficient'),
@@ -537,6 +547,56 @@ class MinimumStockCalculator
         }
 
         return $result;
+    }
+
+    /**
+     * Jarak kirim per produk dalam minggu (1..4), diperkirakan dari seringnya PO ke supplier pada jendela
+     * 3 bulan. Dengan $supplierId (form PO) dipakai supplier itu; tanpa itu dipakai jarak TERLAMA dari
+     * semua supplier produk. Supplier tanpa PO dihitung 4 minggu.
+     *
+     * PO dihitung per tanggal (beberapa PO di hari yang sama = 1); PO terhapus, ditolak owner,
+     * atau tanpa barang tidak dihitung.
+     *
+     * @return Collection<int, int> product_id => minggu
+     */
+    private function deliveryWeeks(Carbon $windowStart, Carbon $windowEnd, ?array $productIds, ?int $supplierId): Collection
+    {
+        $supplierWeeks = DB::table('pembelians as pb')
+            ->whereNull('pb.deleted_at')
+            ->whereNotNull('pb.supplier_id')
+            ->where(fn ($q) => $q->whereNull('pb.owner_approval_status')->orWhere('pb.owner_approval_status', '!=', 'rejected'))
+            ->whereBetween('pb.created_at', [$windowStart, $windowEnd])
+            ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('pembelian_products as pp')
+                ->whereColumn('pp.pembelian_id', 'pb.id'))
+            ->when($supplierId, fn ($query) => $query->where('pb.supplier_id', $supplierId))
+            ->groupBy('pb.supplier_id')
+            ->selectRaw('pb.supplier_id, COUNT(DISTINCT DATE(pb.created_at)) AS total')
+            ->pluck('total', 'supplier_id')
+            ->map(fn ($total) => $this->weeksFromPoCount((int) $total));
+
+        $weeks = [];
+        DB::table('product_supplier')
+            ->join('suppliers', 'suppliers.id', '=', 'product_supplier.supplier_id')
+            ->whereNull('suppliers.deleted_at')
+            ->when($supplierId, fn ($query) => $query->where('suppliers.id', $supplierId))
+            ->when($productIds !== null, fn ($query) => $query->whereIn('product_supplier.product_id', $productIds))
+            ->get(['product_supplier.product_id', 'product_supplier.supplier_id'])
+            ->each(function ($row) use (&$weeks, $supplierWeeks) {
+                $weeks[$row->product_id] = max($weeks[$row->product_id] ?? 1, $supplierWeeks[$row->supplier_id] ?? 4);
+            });
+
+        return collect($weeks);
+    }
+
+    /** Dalam 3 bulan: 12+ PO = tiap 1 minggu, 6-11 = 2 minggu, 4-5 = 3 minggu, 0-3 = 1 bulan. */
+    public function weeksFromPoCount(int $count): int
+    {
+        return match (true) {
+            $count >= 12 => 1,
+            $count >= 6 => 2,
+            $count >= 4 => 3,
+            default => 4,
+        };
     }
 
     /**

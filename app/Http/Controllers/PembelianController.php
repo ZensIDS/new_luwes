@@ -74,7 +74,11 @@ class PembelianController extends Controller
         // Min stok gudang: hasil 3 bulan (atau default manual) + adjustment aktif, dihitung SEKALI
         // untuk seluruh produk yang tampil (agregasi SQL, tanpa query per produk).
         $minimums = app(MinimumStockCalculator::class)
-            ->forWarehouse($supplierFiltered ? $products->pluck('id')->all() : null);
+            ->forWarehouse(
+                $supplierFiltered ? $products->pluck('id')->all() : null,
+                null,
+                $supplierFiltered ? $supplierId : null
+            );
 
         $products = $products->map(function ($product) use ($minimums) {
             $currentStock = (int) ($product->stocks_sum_qty ?? 0);
