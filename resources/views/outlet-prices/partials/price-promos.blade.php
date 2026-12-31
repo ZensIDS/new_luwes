@@ -225,7 +225,7 @@
             }
         });
         $(document).on('click', '.promo-print', function () {
-            var fields = {print: 1, outlet_id: outletId, mode: 'warna', paper: $(this).data('paper')};
+            var fields = {print: 1, outlet_id: outletId, mode: 'thermal', paper: $(this).data('paper')};
             if ($(this).data('id')) fields.promo_id = $(this).data('id');
             else fields.promo_date = $('#promo-print-date').val();
             post(printUrl, fields, true);
