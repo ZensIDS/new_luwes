@@ -101,6 +101,10 @@
         .label-outer { break-inside: avoid; page-break-inside: avoid; }
         /* Kertas 68 mm (printer LQ-310): label rata kiri (pojok kiri kertas), tidak di tengah. */
         @media print { body, .label-sheet { margin: 0 !important; } }
+        @if (request()->filled('promo_id') || request()->filled('promo_date'))
+        /* Cetak dari Diskon Berjangka (Master Harga Jual), kertas 68 mm: nama produk bergaya -webkit-box (pemotong 2 baris) hilang di driver LQ-310; saat cetak pakai blok biasa, tetap dipotong di tinggi kotak nama. */
+        @media print { .lbl.promo .name, .lbl.plain .name { display: block; -webkit-line-clamp: unset; overflow: hidden; } }
+        @endif
         @endif
         @media print {
             body { width: {{ $isA4 ? 'auto' : $w . 'mm' }}; margin: 0 auto; padding: 0; background: #fff; }
